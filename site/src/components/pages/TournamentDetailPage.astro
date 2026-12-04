@@ -201,6 +201,9 @@ const schemas: Record<string, unknown>[] = [
     '@type': 'Event',
     name: data.title,
     startDate: data.date,
+    // One-day events: Google reports a missing endDate otherwise.
+    endDate: data.date,
+    image: winner?.commanderImage ?? `${SITE_ORIGIN}/img/logo.png`,
     eventStatus: 'https://schema.org/EventScheduled',
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     location: {
@@ -208,6 +211,8 @@ const schemas: Record<string, unknown>[] = [
       name: data.location || data.city,
       address: { '@type': 'PostalAddress', addressLocality: data.city, addressCountry: 'FR' },
     },
+    // The venue (shop or club) runs the event.
+    ...(data.location ? { organizer: { '@type': 'Organization', name: data.location } } : {}),
     ...(data.signupUrl ? { url: data.signupUrl } : {}),
     ...(playerCount > 0 ? { maximumAttendeeCapacity: playerCount } : {}),
     description,
