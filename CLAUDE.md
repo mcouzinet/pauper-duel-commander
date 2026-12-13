@@ -36,6 +36,7 @@ site/
 │   ├── banlist-history/*.json   # une annonce officielle par fichier (collection)
 │   ├── decklists/*.json         # decklist MTGO dans un champ texte
 │   ├── matches/*.json           # appariements par tournoi (pas encore affichés)
+│   ├── rules/{fr,en,it}.json    # règlement et FAQ (lib/rules.ts : repli it -> en par fichier)
 │   └── tournaments/*.json       # top8, metaList, participants
 ├── public/
 │   ├── .htaccess                # Redirections 301 des anciennes URLs WordPress

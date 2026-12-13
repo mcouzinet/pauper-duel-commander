@@ -29,6 +29,13 @@ backend:
 media_folder: site/public/img/uploads
 public_folder: /img/uploads
 
+# Seule la collection `rules` est traduite par le CMS (un fichier par langue).
+# Les annonces gardent leurs trois langues dans le même objet (`notes`).
+i18n:
+  structure: multiple_files
+  locales: [fr, en, it]
+  default_locale: fr
+
 output:
   omit_empty_optional_fields: true
   json:
@@ -348,3 +355,94 @@ collections:
             label: Italien
             widget: text
             required: false
+
+  # --- Règlement et FAQ (un fichier par langue) --------------------------
+  - name: rules
+    label: Règlement
+    description: >-
+      Le texte de la page Règles. Changer une formulation ne change que cette
+      page : le validateur, le résumé des règles et le tableau comparatif
+      restent tels quels. Un changement de règle passe par le mainteneur.
+    # Italien facultatif : décocher la langue l'enlève, la page italienne
+    # affiche alors l'anglais en entier (src/lib/rules.ts).
+    i18n:
+      initial_locales: all
+    files:
+      - name: rules
+        label: Règlement et FAQ
+        file: site/content/rules/{{locale}}.json
+        format: json
+        i18n: true
+        fields:
+          - name: badge
+            label: Surtitre
+            i18n: true
+          - name: title
+            label: Titre
+            i18n: true
+          - name: subtitle
+            label: Sous-titre
+            widget: text
+            i18n: true
+          - name: sections
+            label: Sections
+            label_singular: section
+            widget: list
+            i18n: true
+            summary: '{{n}}. {{title}}'
+            hint: >-
+              Les trois premières sections gardent leur ancre (#general,
+              #deck-construction, #game-rules) : ne pas les réordonner.
+            fields:
+              - name: n
+                label: Numéro
+              - name: title
+                label: Titre
+              - name: articles
+                label: Articles
+                label_singular: article
+                widget: list
+                summary: '{{n}} {{text}}'
+                hint: >-
+                  L'article 2.7 reçoit automatiquement un lien vers la ban
+                  list : garder ce numéro.
+                fields:
+                  - name: n
+                    label: Numéro
+                  - name: text
+                    label: Texte
+                    widget: text
+                  - name: link
+                    label: Lien
+                    widget: object
+                    required: false
+                    fields:
+                      - name: href
+                        label: Adresse
+                      - name: label
+                        label: Libellé
+                  - name: sub
+                    label: Sous-articles
+                    label_singular: sous-article
+                    widget: list
+                    required: false
+                    summary: '{{n}} {{text}}'
+                    fields:
+                      - name: n
+                        label: Numéro
+                      - name: text
+                        label: Texte
+                        widget: text
+          - name: faq
+            label: Questions fréquentes
+            label_singular: question
+            widget: list
+            required: false
+            i18n: true
+            summary: '{{q}}'
+            fields:
+              - name: q
+                label: Question
+              - name: a
+                label: Réponse
+                widget: text

@@ -17,7 +17,7 @@
  * Usage : node scripts/check-cms-config.mjs [chemin/config.yml]
  * Lancé en CI. Sortie non nulle et liste des écarts en cas d'échec.
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
@@ -51,21 +51,30 @@ function* keys(value, prefix = '') {
 
 const isEmpty = (v) => v === '' || v === null || (Array.isArray(v) && v.length === 0);
 
-/** Fichiers JSON d'une collection du CMS (dossier ou fichiers nommés). */
-function entries(collection) {
+/**
+ * Fichiers JSON d'une collection du CMS (dossier ou fichiers nommés). Un
+ * fichier traduit (`rules/{{locale}}.json`) donne un fichier par langue
+ * présente : une langue facultative peut manquer.
+ */
+function entries(collection, locales = []) {
   if (collection.folder) {
     const dir = join(repo, collection.folder);
     return readdirSync(dir)
       .filter((f) => f.endsWith('.json'))
       .map((f) => ({ file: join(collection.folder, f), fields: collection.fields }));
   }
-  return (collection.files ?? []).map((f) => ({ file: f.file, fields: f.fields }));
+  return (collection.files ?? []).flatMap((f) =>
+    f.file.includes('{{locale}}')
+      ? locales
+          .map((locale) => ({ file: f.file.replace('{{locale}}', locale), fields: f.fields }))
+          .filter(({ file }) => existsSync(join(repo, file)))
+      : [{ file: f.file, fields: f.fields }]);
 }
 
 function check(config) {
   const errors = [];
   for (const collection of config.collections ?? []) {
-    for (const { file, fields } of entries(collection)) {
+    for (const { file, fields } of entries(collection, config.i18n?.locales)) {
       const known = declared(fields);
       const data = JSON.parse(readFileSync(join(repo, file), 'utf8'));
       const seen = new Set();
@@ -97,10 +106,19 @@ if (!check(crippled).some((e) => e.includes('« city »'))) {
   errors.push('check-cms-config.mjs : le contrôle ne détecte plus un champ retiré (city), il est cassé');
 }
 
+// Idem pour les fichiers traduits : sans `faq`, les règles de chaque langue
+// doivent échouer, preuve que `{{locale}}` est bien déplié.
+const crippledRules = structuredClone(config);
+const rulesFile = crippledRules.collections.find((c) => c.name === 'rules')?.files?.[0];
+if (rulesFile) rulesFile.fields = rulesFile.fields.filter((f) => f.name !== 'faq');
+if (!rulesFile || !check(crippledRules).some((e) => e.includes('rules/fr.json') && e.includes('« faq »'))) {
+  errors.push('check-cms-config.mjs : le contrôle ne lit plus content/rules/{{locale}}.json, il est cassé');
+}
+
 if (errors.length) {
   console.error(`✗ ${errors.length} écart(s) entre le contenu et ${configPath} :`);
   for (const e of errors) console.error(`  ${e}`);
   process.exit(1);
 }
-const count = (config.collections ?? []).reduce((n, c) => n + entries(c).length, 0);
+const count = (config.collections ?? []).reduce((n, c) => n + entries(c, config.i18n?.locales).length, 0);
 console.log(`✓ config.yml déclare toutes les clés de ${count} fichiers de contenu`);

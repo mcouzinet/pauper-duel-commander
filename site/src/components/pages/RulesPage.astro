@@ -11,14 +11,15 @@
  *   3. the official ruleset (unchanged), with a sticky contents list
  *   4. edge cases / FAQ, answering what actually gets asked at tournaments
  *
- * The formal ruleset comes from i18n `rulesDoc`, imported directly because `t()`
- * only returns strings. The FAQ does the same.
+ * The formal ruleset and the FAQ are content (`content/rules/<locale>.json`,
+ * edited in /admin), read through `getRules()`. Interface labels stay in i18n.
  */
 import Base from '@/layouts/Base.astro';
 import RulesSummary from '@/components/RulesSummary.astro';
 import FormatComparison from '@/components/FormatComparison.astro';
 import Breadcrumb from '@/components/Breadcrumb.astro';
-import { t, messagesFor, type Locale } from '@/lib/i18n';
+import { t, type Locale } from '@/lib/i18n';
+import { getRules, type Rules } from '@/lib/rules';
 import { route } from '@/lib/routes';
 import { getBanlistDate, formatBanlistDate, getBanlist } from '@/lib/banlist';
 
@@ -26,30 +27,16 @@ interface Props {
   locale: Locale;
 }
 
-interface Article {
-  n: string;
-  text: string;
-  link?: { href: string; label: string };
-  sub?: { n: string; text: string }[];
-}
-interface RuleSection {
-  n: string;
-  title: string;
-  articles: Article[];
-}
-interface RulesDoc {
-  badge: string;
-  title: string;
-  subtitle: string;
-  sections: RuleSection[];
-}
+type Article = Rules['sections'][number]['articles'][number];
 
 const { locale } = Astro.props;
-const messages = messagesFor(locale);
-const doc = messages.rulesDoc as unknown as RulesDoc;
-const faq = messages.rules.faq as unknown as { q: string; a: string }[];
+const doc = await getRules(locale);
+const faq = doc.faq;
 
+// Historical anchors for the first three sections; a section added in /admin
+// gets one from its number.
 const sectionIds = ['general', 'deck-construction', 'game-rules'];
+const sectionId = (i: number) => sectionIds[i] ?? `section-${doc.sections[i].n}`;
 
 const banlist = getBanlist();
 const banlistDate = await getBanlistDate();
@@ -58,7 +45,7 @@ const banlistDate = await getBanlistDate();
 const toc = [
   { id: 'essentiel', label: t('rulesSummary.title', locale) },
   { id: 'comparison', label: t('compare.title', locale) },
-  ...doc.sections.map((section, i) => ({ id: sectionIds[i], label: `${section.n}. ${section.title}` })),
+  ...doc.sections.map((section, i) => ({ id: sectionId(i), label: `${section.n}. ${section.title}` })),
   { id: 'faq', label: t('rules.faqTitle', locale) },
 ];
 
@@ -161,7 +148,7 @@ function articleLink(article: Article): { href: string; label: string } | null {
 
       <div class="min-w-0 space-y-10">
         {doc.sections.map((section, i) => (
-          <section id={sectionIds[i]}>
+          <section id={sectionId(i)}>
             <h2 class="text-2xl sm:text-3xl font-heading font-bold text-text-primary mb-5 flex items-baseline gap-3">
               <span class="text-brand-orange tabular-nums">{section.n}.</span>
               <span>{section.title}</span>

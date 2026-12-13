@@ -107,4 +107,28 @@ const matches = defineCollection({
   }),
 });
 
-export const collections = { tournaments, decklists, banlistHistory, matches };
+// Règlement et FAQ, un fichier par langue (`fr.json`, `en.json`, `it.json`),
+// édités dans /admin. Les trois fichiers sont des listes indépendantes : une
+// langue absente se replie sur l'anglais en entier (cf. lib/rules.ts), jamais
+// article par article. Les libellés d'interface de la page restent dans l'i18n.
+const rules = defineCollection({
+  loader: glob({ pattern: '*.json', base: './content/rules' }),
+  schema: z.object({
+    badge: z.string(),
+    title: z.string(),
+    subtitle: z.string(),
+    sections: z.array(z.object({
+      n: z.string(),
+      title: z.string(),
+      articles: z.array(z.object({
+        n: z.string(),
+        text: z.string(),
+        link: z.object({ href: z.string(), label: z.string() }).optional(),
+        sub: z.array(z.object({ n: z.string(), text: z.string() })).optional(),
+      })),
+    })),
+    faq: z.array(z.object({ q: z.string(), a: z.string() })).default([]),
+  }),
+});
+
+export const collections = { tournaments, decklists, banlistHistory, matches, rules };
