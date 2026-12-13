@@ -1,13 +1,17 @@
 /**
- * Copies the ban list into the API directory.
+ * Écrit la ban list du validateur dans le répertoire de l'API.
  *
- * `content/banlist.json` is the source of truth (it feeds the Astro pages at
- * build time). The PHP validator needs the same data at runtime, and it can only
- * rely on paths that survive the deploy — `public/api/` is rsynced to the VPS as
- * a unit, `content/` is not. So the ban list is copied into `public/api/data/`,
- * which resolves identically in the repo, in `dist/`, and in production.
+ * `content/banlist.json` est la source (elle nourrit les pages Astro au build).
+ * Le validateur PHP en a besoin à l'exécution, sur un chemin qui survit au
+ * déploiement : `public/api/` est déployé tel quel, `content/` ne l'est pas.
+ * D'où la copie dans `public/api/data/`, qui résout à l'identique dans le
+ * dépôt, dans `dist/` et en production.
  *
- * Run automatically before `dev` and `build`.
+ * `cards` (la seule liste que lit le validateur) n'est plus tenue à la main :
+ * c'est l'union triée et dédoublonnée de `bannedAsCommander` et `bannedInDeck`,
+ * calculée ici. Personne ne peut donc oublier de l'y reporter.
+ *
+ * Lancé automatiquement avant `dev`, `build` et `test`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,15 +21,16 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const source = join(root, 'content', 'banlist.json');
 const target = join(root, 'public', 'api', 'data', 'banlist.json');
 
-const raw = readFileSync(source, 'utf8');
+const parsed = JSON.parse(readFileSync(source, 'utf8'));
+// Même calcul que `getBanlist()` dans src/lib/banlist.ts.
+const cards = [...new Set([...(parsed.bannedAsCommander ?? []), ...(parsed.bannedInDeck ?? [])])].sort();
 
-// Fail the build rather than ship a ban list the validator will reject at runtime.
-const parsed = JSON.parse(raw);
-if (!Array.isArray(parsed.cards) || parsed.cards.length === 0) {
-  throw new Error(`${source}: expected a non-empty "cards" array`);
+// Échouer au build plutôt que livrer une ban list que le validateur refusera.
+if (cards.length === 0) {
+  throw new Error(`${source}: bannedAsCommander et bannedInDeck sont vides`);
 }
 
 mkdirSync(dirname(target), { recursive: true });
-writeFileSync(target, raw);
+writeFileSync(target, JSON.stringify({ ...parsed, cards }, null, 4) + '\n');
 
-console.log(`[banlist] ${parsed.cards.length} banned cards → public/api/data/banlist.json`);
+console.log(`[banlist] ${cards.length} cartes bannies → public/api/data/banlist.json`);

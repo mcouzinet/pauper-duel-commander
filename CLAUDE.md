@@ -32,7 +32,7 @@ Dockerfile, docker/              # image du VPS : build Astro puis Apache + PHP 
 site/
 ├── astro.config.ts              # static, trailingSlash always, site, sitemap, Tailwind
 ├── content/                     # SOURCE DE VÉRITÉ du contenu
-│   ├── banlist.json             # bannedAsCommander / bannedInDeck / cards (union)
+│   ├── banlist.json             # bannedAsCommander / bannedInDeck (cards calculé au build)
 │   ├── banlist-history/*.json   # une annonce officielle par fichier (collection)
 │   ├── decklists/*.json         # decklist MTGO dans un champ texte
 │   ├── matches/*.json           # appariements par tournoi (pas encore affichés)
@@ -74,7 +74,8 @@ site/
 │   └── styles/globals.css       # @theme Tailwind 4 + classes composites
 ├── promo/reel/                  # Sources de la vidéo de présentation (cf. plus bas)
 ├── scripts/
-│   ├── copy-banlist.mjs         # content/banlist.json -> public/api/data/
+│   ├── copy-banlist.mjs         # content/banlist.json -> public/api/data/ (+ cards = union)
+│   ├── check-jsonld.mjs         # CI : aucun bloc JSON-LD de dist/ ne contient « </ »
 │   ├── warm-scryfall-cache.mjs  # pré-remplit le cache Scryfall avant le build
 │   ├── check-commander-names.mjs # audit des généraux des tournois (nom exact, peu commune)
 │   ├── subset-mana-font.mjs     # réduit la police mana aux glyphes utilisés (à la main)
@@ -104,9 +105,11 @@ relance un build. Détails dans `DEPLOY.md`.
 Les JSON de `site/content/` sont édités à la main. Schémas dans
 `src/content.config.ts` (zod) — toute modification de forme doit y être répercutée.
 
-`banlist.json` a deux listes d'affichage (`bannedAsCommander`, `bannedInDeck`) et
-`cards`, leur **union**, seule utilisée par le validateur. En ajoutant une carte,
-mettre à jour `cards` aussi, sinon elle ne sera pas rejetée. `lastUpdated` et
+`banlist.json` a deux listes d'affichage (`bannedAsCommander`, `bannedInDeck`).
+`cards`, leur **union**, seule lue par le validateur, n'est **plus écrite à la
+main** : `scripts/copy-banlist.mjs` la calcule (triée, dédoublonnée) dans
+`public/api/data/banlist.json`, et `getBanlist()` fait le même calcul côté pages.
+Ne pas remettre de clé `cards` dans la source (`BanListTest` le refuse). `lastUpdated` et
 `content/banlist-history/` alimentent la date affichée et le badge « Nouveau ».
 
 Les decklists acceptent un champ `tags` (éditorial). Seule valeur reconnue
@@ -128,7 +131,7 @@ Dans `notes[]`, `fr` et `en` sont obligatoires (ce que publie le comité) ; les
 langues ajoutées ensuite sont facultatives et replient sur l'anglais via
 `noteText()`, pour qu'une annonce puisse partir avant d'être traduite partout.
 
-Noms de cartes : toujours l'orthographe canonique Scryfall (union `cards`,
+Noms de cartes : toujours l'orthographe canonique Scryfall (ban list,
 `metaList`, historique) — le validateur compare des noms.
 
 Le champ `details` d'un tournoi est une chaîne **unique, non localisée**, et
@@ -200,9 +203,11 @@ absents, l'endpoint répond **503**. Mise en place : `DEPLOY.md`.
   (`get_all_rarities`, via `prints_search_uri`), **Arena exclu** — pas sur la seule
   impression par défaut de Scryfall. Ne pas retomber sur `$card->rarity` seul
   (bug : Baleful Strix, rare par défaut mais commandant légal, était rejeté).
-- **`api/data/banlist.json` est le chemin canonique.** C'est le seul qui résout
+- **`api/data/banlist.json` est le seul chemin.** C'est le seul qui résout
   à l'identique dans le dépôt, dans `dist/` et en production, parce que `api/`
-  est ce qui est réellement déployé. `content/` n'est pas déployé.
+  est ce qui est réellement déployé. `content/` n'est pas déployé, et sa ban list
+  n'a plus de `cards` : il n'y a plus de repli dessus. Un checkout jamais
+  construit répond 503 (`npm test` et `npm run build` génèrent le fichier).
 - **Garde-fous d'abus** : 20 req/min/IP (429), 120 cartes distinctes max (422),
   20 lookups Scryfall de secours max par requête, 50 Ko max (413). Le coût réel
   n'est pas la taille du corps mais les noms inconnus : chacun déclenche une
@@ -382,6 +387,10 @@ réencodées, pas des sources :
   le domaine de prod (`data-domains`). Un événement se déclare dans le balisage
   (`data-analytics="nom"` + `data-analytics-*`) et part par `track()` de
   `scripts/analytics.ts` : jamais d'appel direct à `umami`.
+- JSON-LD : toujours passer par `jsonLd()` de `Base.astro` (prop `schemas`),
+  qui échappe `<` en `\u003c`. Un `JSON.stringify` brut dans `set:html` laisse
+  un titre contenant `</script>` fermer la balise. `scripts/check-jsonld.mjs`
+  (CI) échoue sur tout bloc de `dist/` qui contient `</` ou n'est pas du JSON.
 - Un contrôle qui ne marche qu'avec JavaScript porte `data-needs-js` : il est
   masqué sans JS (`globals.css`, la classe `js` est posée dans `Base.astro`).
 

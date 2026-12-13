@@ -61,6 +61,12 @@ jobs:
       # régression, et doit faire échouer le job. (Les hints d'`astro check` ne
       # le font pas échouer — seules les erreurs comptent.) Le job étant requis
       # pour merger, un typage cassé bloque la PR — cf. l'entête.
+      # Aucun champ de contenu ne doit pouvoir fermer un bloc JSON-LD (titre de
+      # tournoi saisi dans le CMS, par exemple) : cf. jsonLd() dans Base.astro.
+      - name: JSON-LD
+        working-directory: site
+        run: node scripts/check-jsonld.mjs
+
       - name: Type check
         working-directory: site
         run: npx astro check

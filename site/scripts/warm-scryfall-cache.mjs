@@ -57,7 +57,8 @@ function collectNames() {
   // The ban list renders a scan per card, and each announcement previews the
   // cards it moved. Both were fetched cold at build time, which is exactly the
   // parallel burst Scryfall rate-limits — silently, leaving cards art-less.
-  JSON.parse(readFileSync(join(ROOT, 'content', 'banlist.json'), 'utf-8')).cards.forEach(add);
+  const banlist = JSON.parse(readFileSync(join(ROOT, 'content', 'banlist.json'), 'utf-8'));
+  [...(banlist.bannedAsCommander ?? []), ...(banlist.bannedInDeck ?? [])].forEach(add);
 
   const history = join(ROOT, 'content', 'banlist-history');
   for (const file of readdirSync(history)) {

@@ -58,6 +58,12 @@ const fullTitle = bareTitle ? title : `${title} — Pauper Duel Commander`;
 const ogImage = new URL(image ?? '/img/logo.png', site).href;
 const metaDescription = description ?? t('site.description', locale);
 
+// Un bloc JSON-LD est injecté brut (`set:html`) : un titre de tournoi contenant
+// `</script>` fermerait la balise et ouvrirait la porte à un script. Échapper
+// `<` en `\u003c` garde un JSON identique une fois parsé et rend la fermeture
+// impossible. Contrôlé sur dist/ par scripts/check-jsonld.mjs (CI).
+const jsonLd = (data: unknown) => JSON.stringify(data).replace(/</g, '\\u003c');
+
 // Site-wide JSON-LD. Page-level documents (Event, BreadcrumbList…) come in via
 // `schemas` so each page describes only what it actually is.
 const websiteSchema = {
@@ -110,9 +116,9 @@ const websiteSchema = {
   <link rel="preload" href="/fonts/webfonts/barlow-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/webfonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
 
-  <script type="application/ld+json" set:html={JSON.stringify(websiteSchema)} is:inline />
+  <script type="application/ld+json" set:html={jsonLd(websiteSchema)} is:inline />
   {schemas.map(schema => (
-    <script type="application/ld+json" set:html={JSON.stringify(schema)} is:inline />
+    <script type="application/ld+json" set:html={jsonLd(schema)} is:inline />
   ))}
   <!-- Audience: Umami, self-hosted, no cookie, so no consent banner. Counts the
        production domain only (data-domains): previews and dev stay out. -->

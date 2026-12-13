@@ -49,26 +49,19 @@ define('SCRYFALL_RATE_LIMIT_MS', 100);
  * Resolve the ban list path.
  *
  * `api/data/banlist.json` is the canonical, deployable location: it sits inside
- * the directory that gets rsynced to the VPS, so it resolves identically in the
- * repo, in `dist/`, and in production. It is produced by `npm run build`
- * (scripts/copy-banlist.mjs) from the source of truth, `site/content/banlist.json`.
+ * the directory that gets deployed, so it resolves identically in the repo, in
+ * `dist/`, and in production. It is produced by `npm run build` / `npm test`
+ * (scripts/copy-banlist.mjs), which computes `cards` from the two display lists
+ * of `site/content/banlist.json`.
  *
- * The `content/` fallback keeps a checkout that has never been built working.
+ * Plus de repli sur `content/banlist.json` : la source n'a plus de clé `cards`,
+ * un checkout jamais construit répond donc 503 (ban list introuvable) plutôt que
+ * de valider sans ban list.
  *
- * @return string First candidate that exists, or the canonical path if none do
- *                (so the error message names the location we actually want).
+ * @return string
  */
 function pdc_resolve_banlist_path() {
-    $candidates = array(
-        __DIR__ . '/../data/banlist.json',        // deployed / built
-        __DIR__ . '/../../../content/banlist.json', // un-built checkout
-    );
-    foreach ($candidates as $path) {
-        if (file_exists($path)) {
-            return $path;
-        }
-    }
-    return $candidates[0];
+    return __DIR__ . '/../data/banlist.json';
 }
 
 if (!defined('PDC_BANLIST_PATH')) {
