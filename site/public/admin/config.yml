@@ -1,0 +1,474 @@
+# Configuration de Sveltia CMS (/admin), le CMS du comité.
+#
+# Miroir de site/src/content.config.ts (schémas zod) : toute modification de
+# l'un se reporte dans l'autre. Un champ présent dans le contenu mais absent
+# d'ici disparaît au premier enregistrement depuis /admin :
+# scripts/check-cms-config.mjs le vérifie (CI).
+#
+# Règle de correspondance :
+# - champ zod obligatoire sans valeur par défaut -> `required: true` (défaut
+#   Sveltia) ;
+# - champ `.optional()`, `.nullable()` ou `.default(...)` -> `required: false`.
+#   Le CMS omet alors le champ laissé vide (omit_empty_optional_fields) et zod
+#   applique sa valeur par défaut.
+# - Un champ que le contenu actuel laisse vide ("", null, []) ne peut pas être
+#   obligatoire ici, sinon l'entrée ne se réenregistre plus (contrôlé aussi).
+#
+# Chemins relatifs à la racine du dépôt. En local, « Travailler sur le dépôt
+# local » (Chrome, Edge) suffit pour essayer, sans connexion GitHub.
+#
+# Circuit de publication (docs/cms-comite.md, 3) : « main » est protégée, rien
+# n'y est commité directement. Enregistrer pousse une branche cms/... et ouvre
+# une PR ; .github/workflows/cms-auto-merge.yml l'étiquette « cms » et arme
+# l'auto-merge, GitHub la merge seul quand « build & test » est vert.
+# scripts/check-cms-config.mjs vérifie les réglages ci-dessous (CI).
+
+backend:
+  name: github
+  repo: mcouzinet/pauper-duel-commander
+  branch: main
+  # Connexion par la GitHub App, via api/cms-auth.php (secret client côté
+  # serveur). Le CMS ouvre <base_url>/<auth_endpoint>.
+  base_url: https://pauperduelcommander.fr
+  auth_endpoint: api/cms-auth.php
+  # Historique de main en squash, comme les autres PR.
+  squash_merges: true
+  commit_messages:
+    create: 'Contenu : nouveau {{collection}} « {{slug}} »'
+    update: 'Contenu : {{collection}} « {{slug}} »'
+    delete: 'Contenu : suppression {{collection}} « {{slug}} »'
+    uploadMedia: 'Contenu : média « {{path}} »'
+    updateMedia: 'Contenu : média « {{path}} »'
+    deleteMedia: 'Contenu : suppression du média « {{path}} »'
+
+# preview : chaque enregistrement va dans une PR (un seul état, Brouillon),
+# jamais sur main. Pas de direct_publish : c'est l'auto-merge qui publie, après
+# la CI. allow_incomplete_drafts: false, car ici enregistrer publie : un champ
+# requis vide doit être refusé par l'éditeur, la CI n'est que le dernier filet.
+publish_mode:
+  type: preview
+  allow_incomplete_drafts: false
+
+# Aucune image en v1 (les illustrations viennent de Scryfall), mais Sveltia
+# refuse de démarrer sans dossier de médias. Rien n'y est écrit tant qu'aucun
+# champ image n'existe.
+media_folder: site/public/img/uploads
+public_folder: /img/uploads
+
+# Seule la collection `rules` est traduite par le CMS (un fichier par langue).
+# Les annonces gardent leurs trois langues dans le même objet (`notes`).
+i18n:
+  structure: multiple_files
+  locales: [fr, en, it]
+  default_locale: fr
+
+output:
+  omit_empty_optional_fields: true
+  json:
+    indent_style: space
+    indent_size: 4
+
+collections:
+  # --- Tournois ----------------------------------------------------------
+  - name: tournaments
+    label: Tournois
+    label_singular: Tournoi
+    folder: site/content/tournaments
+    extension: json
+    format: json
+    create: true
+    identifier_field: title
+    slug:
+      template: '{{title}}'
+      editable: [create]
+    summary: '{{date}} · {{title}}'
+    sortable_fields:
+      fields: [date, title]
+      default:
+        field: date
+        direction: descending
+    fields:
+      - name: title
+        label: Nom du tournoi
+      - name: date
+        label: Date
+        widget: datetime
+        time_format: false
+        format: YYYY-MM-DD
+        picker_utc: true
+      - name: location
+        label: Lieu
+        hint: Nom de la boutique ou de la salle.
+      - name: city
+        label: Ville
+        required: false
+      - name: playerCount
+        label: Places annoncées
+        widget: number
+        value_type: int
+        min: 0
+        default: 0
+        required: false
+        hint: 0 = capacité non annoncée.
+      - name: actualPlayerCount
+        label: Joueurs présents
+        widget: number
+        value_type: int
+        min: 0
+        required: false
+      - name: signupUrl
+        label: Lien d'inscription
+        required: false
+      - name: details
+        label: Détails
+        widget: text
+        required: false
+        hint: >-
+          Texte de l'organisateur (horaires, PAF, lots). Une seule version, en
+          français : elle s'affiche telle quelle dans les trois langues.
+      - name: top8
+        label: Top 8
+        label_singular: place
+        widget: list
+        required: false
+        max: 8
+        summary: '{{place}}. {{commanderName}} ({{playerName}})'
+        hint: >-
+          Publier les decklists d'abord : seules les decklists déjà en ligne
+          apparaissent dans le choix.
+        fields:
+          - name: place
+            label: Place
+            widget: number
+            value_type: int
+            min: 1
+            max: 8
+          - name: playerName
+            label: Joueur
+            required: false
+          - name: commanderName
+            label: Général
+            hint: >-
+              Nom exact Scryfall, en anglais. Une paire s'écrit
+              « Général // Partenaire ». Inconnu : ???
+          - name: score
+            label: Bilan
+            required: false
+            hint: Victoires-défaites-nuls, phase finale comprise (ex. 4-1-0).
+          - name: decklistSlug
+            label: Decklist
+            widget: relation
+            collection: decklists
+            search_fields: [title, commander, author]
+            display_fields: [title]
+            required: false
+      - name: standings
+        label: Suite du classement
+        label_singular: place
+        widget: list
+        required: false
+        summary: '{{place}}. {{commanderName}} ({{playerName}})'
+        hint: Les places après le top 8, s'il y en a.
+        fields:
+          - name: place
+            label: Place
+            widget: number
+            value_type: int
+            min: 1
+          - name: playerName
+            label: Joueur
+            required: false
+          - name: commanderName
+            label: Général
+          - name: score
+            label: Bilan
+            required: false
+          - name: decklistSlug
+            label: Decklist
+            widget: relation
+            collection: decklists
+            search_fields: [title, commander, author]
+            display_fields: [title]
+            required: false
+      - name: metaList
+        label: Méta (généraux présents)
+        label_singular: général
+        widget: list
+        required: false
+        summary: '{{count}} × {{name}}'
+        hint: Tous les généraux joués, y compris ceux du top 8.
+        fields:
+          - name: name
+            label: Général
+          - name: count
+            label: Nombre
+            widget: number
+            value_type: int
+            min: 1
+            default: 1
+
+  # --- Decklists ---------------------------------------------------------
+  - name: decklists
+    label: Decklists
+    label_singular: Decklist
+    folder: site/content/decklists
+    extension: json
+    format: json
+    create: true
+    identifier_field: title
+    slug:
+      template: '{{title}}'
+      editable: [create]
+    summary: '{{title}}'
+    sortable_fields:
+      fields: [date, title]
+      default:
+        field: date
+        direction: descending
+    fields:
+      - name: title
+        label: Titre
+      - name: commander
+        label: Général
+        hint: Nom exact Scryfall, en anglais.
+      - name: partner
+        label: Partenaire ou background
+        required: false
+      - name: date
+        label: Date
+        widget: datetime
+        time_format: false
+        format: YYYY-MM-DD
+        picker_utc: true
+        required: false
+      - name: author
+        label: Auteur
+        required: false
+      - name: archetype
+        label: Archétype
+        required: false
+      - name: tags
+        label: Étiquettes
+        widget: select
+        multiple: true
+        required: false
+        options:
+          - label: Pour commencer
+            value: debutant
+      - name: cards
+        label: Cartes
+        widget: text
+        hint: >-
+          Une carte par ligne, quantité puis nom exact Scryfall :
+          1 Lightning Bolt. Sans le général.
+
+  # --- Ban list (un seul fichier) ----------------------------------------
+  - name: banlist
+    label: Ban list
+    files:
+      - name: banlist
+        label: Ban list
+        file: site/content/banlist.json
+        format: json
+        fields:
+          - name: lastUpdated
+            label: Date de la dernière annonce
+            widget: datetime
+            time_format: false
+            format: YYYY-MM-DD
+            picker_utc: true
+          - name: bannedAsCommander
+            label: Bannies en tant que général
+            label_singular: carte
+            widget: list
+            required: false
+            field:
+              name: card
+              label: Carte
+          - name: bannedInDeck
+            label: Bannies dans le deck
+            label_singular: carte
+            widget: list
+            required: false
+            hint: >-
+              La liste lue par le validateur est l'union des deux, calculée
+              au build : rien d'autre à tenir.
+            field:
+              name: card
+              label: Carte
+
+  # --- Annonces de ban list ----------------------------------------------
+  - name: banlistHistory
+    label: Annonces
+    label_singular: Annonce
+    folder: site/content/banlist-history
+    extension: json
+    format: json
+    create: true
+    identifier_field: date
+    slug:
+      template: '{{fields.date}}'
+      editable: [create]
+      hint: Ajouter le sujet après la date, par exemple 2026-10-05-crackling-drake.
+    summary: '{{date}} · {{source}}'
+    sortable_fields:
+      fields: [date]
+      default:
+        field: date
+        direction: descending
+    description: >-
+      Une annonce s'affiche dans l'historique de la page ban list. Elle ne
+      change pas la ban list elle-même : mettre aussi à jour « Ban list ».
+    fields:
+      - name: date
+        label: Date
+        widget: datetime
+        time_format: false
+        format: YYYY-MM-DD
+        picker_utc: true
+      - name: source
+        label: Source
+        default: Comité PDC
+      - name: kind
+        label: Type
+        widget: select
+        default: update
+        required: false
+        options:
+          - label: Mise à jour
+            value: update
+          - label: Ban list initiale
+            value: initial
+      - name: changes
+        label: Changements
+        label_singular: changement
+        widget: list
+        required: false
+        summary: '{{type}} · {{card}}'
+        fields:
+          - name: card
+            label: Carte
+            hint: Nom exact Scryfall, en anglais.
+          - name: type
+            label: Changement
+            widget: select
+            options:
+              - label: Bannie
+                value: banned
+              - label: Débannie
+                value: unbanned
+              - label: Restreinte
+                value: restricted
+          - name: experimental
+            label: À l'essai
+            widget: boolean
+            default: false
+            required: false
+      - name: notes
+        label: Explications
+        label_singular: paragraphe
+        widget: list
+        required: false
+        hint: Un paragraphe par élément. L'italien manquant s'affiche en anglais.
+        fields:
+          - name: fr
+            label: Français
+            widget: text
+          - name: en
+            label: Anglais
+            widget: text
+          - name: it
+            label: Italien
+            widget: text
+            required: false
+
+  # --- Règlement et FAQ (un fichier par langue) --------------------------
+  - name: rules
+    label: Règlement
+    description: >-
+      Le texte de la page Règles. Changer une formulation ne change que cette
+      page : le validateur, le résumé des règles et le tableau comparatif
+      restent tels quels. Un changement de règle passe par le mainteneur.
+    # Italien facultatif : décocher la langue l'enlève, la page italienne
+    # affiche alors l'anglais en entier (src/lib/rules.ts).
+    i18n:
+      initial_locales: all
+    files:
+      - name: rules
+        label: Règlement et FAQ
+        file: site/content/rules/{{locale}}.json
+        format: json
+        i18n: true
+        fields:
+          - name: badge
+            label: Surtitre
+            i18n: true
+          - name: title
+            label: Titre
+            i18n: true
+          - name: subtitle
+            label: Sous-titre
+            widget: text
+            i18n: true
+          - name: sections
+            label: Sections
+            label_singular: section
+            widget: list
+            i18n: true
+            summary: '{{n}}. {{title}}'
+            hint: >-
+              Les trois premières sections gardent leur ancre (#general,
+              #deck-construction, #game-rules) : ne pas les réordonner.
+            fields:
+              - name: n
+                label: Numéro
+              - name: title
+                label: Titre
+              - name: articles
+                label: Articles
+                label_singular: article
+                widget: list
+                summary: '{{n}} {{text}}'
+                hint: >-
+                  L'article 2.7 reçoit automatiquement un lien vers la ban
+                  list : garder ce numéro.
+                fields:
+                  - name: n
+                    label: Numéro
+                  - name: text
+                    label: Texte
+                    widget: text
+                  - name: link
+                    label: Lien
+                    widget: object
+                    required: false
+                    fields:
+                      - name: href
+                        label: Adresse
+                      - name: label
+                        label: Libellé
+                  - name: sub
+                    label: Sous-articles
+                    label_singular: sous-article
+                    widget: list
+                    required: false
+                    summary: '{{n}} {{text}}'
+                    fields:
+                      - name: n
+                        label: Numéro
+                      - name: text
+                        label: Texte
+                        widget: text
+          - name: faq
+            label: Questions fréquentes
+            label_singular: question
+            widget: list
+            required: false
+            i18n: true
+            summary: '{{q}}'
+            fields:
+              - name: q
+                label: Question
+              - name: a
+                label: Réponse
+                widget: text

@@ -26,20 +26,28 @@ class BanListTest extends TestCase
     }
 
     /**
-     * The real file, whatever the committee put in it: no card is named, so an
-     * announcement never breaks this test (the suite runs on a fixed list).
+     * Le fichier réellement lu par le validateur, quoi que le comité y mette :
+     * aucune carte n'est nommée, une annonce ne casse donc pas ce test (la suite
+     * tourne sur une liste figée). `cards` n'est plus tenu à la main : il doit
+     * être exactement l'union triée des deux listes d'affichage de la source.
      */
-    public function testLoadsTheRealBanList(): void
+    public function testGeneratedBanListIsTheUnionOfTheSource(): void
     {
-        $path = PDC_SITE_ROOT . '/content/banlist.json';
-        $names = DeckValidator::get_banned_card_names($path);
+        $path = PDC_SITE_ROOT . '/public/api/data/banlist.json';
+        $this->assertFileExists($path, 'run `npm run build` to generate public/api/data/banlist.json');
 
+        $source = json_decode(file_get_contents(PDC_SITE_ROOT . '/content/banlist.json'), true);
+        $this->assertArrayNotHasKey('cards', $source, 'cards est calculé, pas écrit dans la source');
+
+        $union = array_values(array_unique(array_merge($source['bannedAsCommander'], $source['bannedInDeck'])));
+        sort($union, SORT_STRING);
+
+        $generated = json_decode(file_get_contents($path), true)['cards'];
+        $this->assertSame($union, $generated);
+
+        $names = DeckValidator::get_banned_card_names($path);
         $this->assertNotEmpty($names);
-        $this->assertSame(
-            array_map('strtolower', json_decode(file_get_contents($path), true)['cards']),
-            $names,
-            'names are lowercased for comparison'
-        );
+        $this->assertSame(array_map('strtolower', $union), $names, 'names are lowercased for comparison');
     }
 
     /**

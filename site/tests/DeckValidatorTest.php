@@ -305,6 +305,36 @@ class DeckValidatorTest extends TestCase
         $this->assertSame(['Goliath Paladin'], $errors['ban_list']['cards']);
     }
 
+    /**
+     * La règle 9 comparait le nom tel qu'écrit : une carte bannie passait sous
+     * toute graphie que Scryfall résout quand même. « Goliath-Paladin » tombe
+     * sur la même entrée de cache (même clé) et donc sur la vraie carte.
+     */
+    public function testBannedCardUnderANonCanonicalNameIsRejected(): void
+    {
+        $result = DeckValidator::validate(self::COMMANDER, '', $this->deck(['Plains' => 98, 'Goliath-Paladin' => 1]));
+
+        $this->assertFalse($result['is_valid']);
+
+        $errors = array_column($result['errors'], null, 'rule');
+        $this->assertArrayHasKey('ban_list', $errors);
+        $this->assertSame(['Goliath-Paladin'], $errors['ban_list']['cards']);
+    }
+
+    /**
+     * Un nom traduit est résolu par la recherche toutes langues de Scryfall
+     * (fixture : réponse réelle de `!"Protectrice du bastion" lang:any`) ; la
+     * carte porte son nom anglais, c'est lui qui doit tomber sur la ban list.
+     */
+    public function testBannedCommanderUnderItsTranslatedNameIsRejected(): void
+    {
+        $result = DeckValidator::validate('Protectrice du bastion', '', $this->validDeck());
+
+        $errors = array_column($result['errors'], null, 'rule');
+        $this->assertArrayHasKey('ban_list', $errors);
+        $this->assertSame(['Protectrice du bastion'], $errors['ban_list']['cards']);
+    }
+
     public function testBannedCommanderIsRejected(): void
     {
         $result = DeckValidator::validate('Bastion Protector', '', $this->validDeck());

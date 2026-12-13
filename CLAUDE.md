@@ -13,7 +13,7 @@ Tout vit dans `site/`. La racine ne contient que la documentation, plus
 - **Polices**: auto-hébergées (`site/public/fonts/`) — aucun CDN tiers
 - **JS**: TypeScript vanilla, aucun framework UI
 - **Contenu**: JSON dans `site/content/` (content collections Astro)
-- **API**: PHP 8 standalone, sans framework : trois points d'entrée (validateur, deux formulaires)
+- **API**: PHP 8 standalone, sans framework : quatre points d'entrée (validateur, deux formulaires, connexion du CMS)
 - **Tests**: PHPUnit 9 (API)
 - **API externe**: Scryfall (données cartes Magic)
 
@@ -29,24 +29,31 @@ qui s'exécute à l'exécution** : la prod n'a besoin que de PHP, pas de Node.
 ```
 Dockerfile, docker/              # image du VPS : build Astro puis Apache + PHP 8.3
 .github/workflows/deploy.yml     # rebuild hebdo / manuel (webhook Dokploy) + contrôle de la prod
+.github/workflows/ci.yml         # « build & test », requis pour merger (decklists modifiées validées)
+.github/workflows/cms-auto-merge.yml # PR cms/... : garde-fou site/content/, auto-merge ; conflits quotidiens
+docs/cms-comite.md, docs/guide-comite.md # architecture du CMS ; guide des membres du comité
 site/
 ├── astro.config.ts              # static, trailingSlash always, site, sitemap, Tailwind
 ├── content/                     # SOURCE DE VÉRITÉ du contenu
-│   ├── banlist.json             # bannedAsCommander / bannedInDeck / cards (union)
+│   ├── banlist.json             # bannedAsCommander / bannedInDeck (cards calculé au build)
 │   ├── banlist-history/*.json   # une annonce officielle par fichier (collection)
 │   ├── decklists/*.json         # decklist MTGO dans un champ texte
 │   ├── matches/*.json           # appariements par tournoi (pas encore affichés)
+│   ├── rules/{fr,en,it}.json    # règlement et FAQ (lib/rules.ts : repli it -> en par fichier)
 │   └── tournaments/*.json       # top8, metaList, participants
 ├── public/
 │   ├── .htaccess                # Redirections 301 des anciennes URLs WordPress
 │   ├── robots.txt, favicon.ico
+│   ├── admin/                   # CMS du comité (Sveltia) : index.html, config.yml, .htaccess
 │   ├── api/                     # API PHP, déployée telle quelle
 │   │   ├── validate-deck.php    # Validation d'un deck (public)
 │   │   ├── submit-decklist.php  # Soumission decklist -> PR (public modéré)
 │   │   ├── submit-tournament.php # Soumission tournoi -> PR (organisateurs)
-│   │   ├── .htaccess            # N'autorise que ces trois points d'entrée
+│   │   ├── cms-auth.php         # Connexion GitHub du CMS (/admin)
+│   │   ├── .htaccess            # N'autorise que ces quatre points d'entrée
 │   │   ├── lib/
 │   │   │   ├── config.php       # Constantes, CORS, secrets, autoload
+│   │   │   ├── CmsAuth.php      # Échange OAuth GitHub pour Sveltia
 │   │   │   ├── DeckValidator.php    # Les 9 règles PDC
 │   │   │   ├── DecklistParser.php   # Texte MTGO -> tableau
 │   │   │   ├── ScryfallService.php  # Client Scryfall + cache fichier
@@ -74,7 +81,10 @@ site/
 │   └── styles/globals.css       # @theme Tailwind 4 + classes composites
 ├── promo/reel/                  # Sources de la vidéo de présentation (cf. plus bas)
 ├── scripts/
-│   ├── copy-banlist.mjs         # content/banlist.json -> public/api/data/
+│   ├── copy-banlist.mjs         # content/banlist.json -> public/api/data/ (+ cards = union)
+│   ├── copy-admin.mjs           # node_modules/@sveltia/cms -> public/admin/ (sans .map)
+│   ├── check-cms-config.mjs     # CI : config.yml déclare toutes les clés du contenu
+│   ├── check-jsonld.mjs         # CI : aucun bloc JSON-LD de dist/ ne contient « </ »
 │   ├── warm-scryfall-cache.mjs  # pré-remplit le cache Scryfall avant le build
 │   ├── check-commander-names.mjs # audit des généraux des tournois (nom exact, peu commune)
 │   ├── subset-mana-font.mjs     # réduit la police mana aux glyphes utilisés (à la main)
@@ -104,9 +114,26 @@ relance un build. Détails dans `DEPLOY.md`.
 Les JSON de `site/content/` sont édités à la main. Schémas dans
 `src/content.config.ts` (zod) — toute modification de forme doit y être répercutée.
 
-`banlist.json` a deux listes d'affichage (`bannedAsCommander`, `bannedInDeck`) et
-`cards`, leur **union**, seule utilisée par le validateur. En ajoutant une carte,
-mettre à jour `cards` aussi, sinon elle ne sera pas rejetée. `lastUpdated` et
+Le CMS du comité (`/admin`, Sveltia CMS, cf. `docs/cms-comite.md`) édite ces
+mêmes JSON. **Toute modification de `content.config.ts` est répercutée dans
+`public/admin/config.yml`** (champ, facultatif, énumération), et inversement :
+le CMS réécrit un fichier entier avec les seuls champs qu'il connaît, un champ
+oublié disparaît au premier enregistrement. `scripts/check-cms-config.mjs` (CI)
+vérifie que chaque clé du contenu est déclarée, et qu'une clé laissée vide
+quelque part n'y est pas obligatoire. Correspondance : zod obligatoire sans
+défaut = `required: true` ; `.optional()`, `.nullable()`, `.default()` =
+`required: false`. Le CMS **omet** un champ facultatif vide
+(`omit_empty_optional_fields`) : une chaîne que le contenu laisse parfois vide
+porte donc `.default('')` côté zod (`city`, `playerName`, `score`), et
+`decklistSlug` `.default(null)`, sinon le build casse. Les JSON sont indentés à
+4 espaces (`output.json`), comme le CMS les écrit. `matches/` n'est pas dans le
+CMS.
+
+`banlist.json` a deux listes d'affichage (`bannedAsCommander`, `bannedInDeck`).
+`cards`, leur **union**, seule lue par le validateur, n'est **plus écrite à la
+main** : `scripts/copy-banlist.mjs` la calcule (triée, dédoublonnée) dans
+`public/api/data/banlist.json`, et `getBanlist()` fait le même calcul côté pages.
+Ne pas remettre de clé `cards` dans la source (`BanListTest` le refuse). `lastUpdated` et
 `content/banlist-history/` alimentent la date affichée et le badge « Nouveau ».
 
 Les decklists acceptent un champ `tags` (éditorial). Seule valeur reconnue
@@ -128,7 +155,7 @@ Dans `notes[]`, `fr` et `en` sont obligatoires (ce que publie le comité) ; les
 langues ajoutées ensuite sont facultatives et replient sur l'anglais via
 `noteText()`, pour qu'une annonce puisse partir avant d'être traduite partout.
 
-Noms de cartes : toujours l'orthographe canonique Scryfall (union `cards`,
+Noms de cartes : toujours l'orthographe canonique Scryfall (ban list,
 `metaList`, historique) — le validateur compare des noms.
 
 Le champ `details` d'un tournoi est une chaîne **unique, non localisée**, et
@@ -151,6 +178,38 @@ place finale, qui donne son général ; une exemption, ou un adversaire absent,
 compte comme une victoire. Retoucher le classement d'un tournoi (une place qui
 saute) oblige à renuméroter son fichier de matchs. Les bilans qu'on en déduit,
 phase finale comprise, doivent être ceux du classement.
+
+## CMS du comité
+
+Les membres du comité (collaborateurs **Write**) éditent le contenu dans
+`/admin` (Sveltia CMS), sans relecture : **enregistrer publie**. Comme `main`
+est protégée sans bypass, rien n'y est commité directement : chaque
+enregistrement ouvre une PR `cms/<collection>/<slug>`, et
+`cms-auto-merge.yml` l'étiquette `cms`, la marque prête et arme l'auto-merge
+squash ; GitHub merge quand « build & test » est vert. Décision et détails :
+`docs/cms-comite.md` ; mise en service : `DEPLOY.md` ; guide des membres :
+`docs/guide-comite.md` (à tenir à jour quand le modèle de contenu change).
+
+- **`ci.yml` est le seul filet** : ce qu'il ne contrôle pas sur une PR `cms/...`
+  part en ligne. Une decklist ajoutée ou modifiée y passe le validateur PDC
+  (réseau Scryfall, fail-closed). Ne pas rendre une de ses étapes facultative
+  sans mesurer cela.
+- **Garde-fou** : l'auto-merge n'est armé que si toute la PR est sous
+  `site/content/`, et il est désarmé (avec commentaire) dès qu'un commit sort de
+  ce dossier. Filet contre l'erreur, pas barrière de sécurité (le workflow d'une
+  PR est celui de sa branche).
+- Un échec se voit en français : commentaire d'échec dans `ci.yml`, conflit
+  signalé chaque jour par `cms-auto-merge.yml`. Ces messages s'adressent au
+  comité, pas au mainteneur.
+- Réglages vérifiés par `check-cms-config.mjs` : `publish_mode` `preview`,
+  `allow_incomplete_drafts: false`, pas de `direct_publish`, `auth_endpoint`
+  `api/cms-auth.php`, `squash_merges`, messages de commit « Contenu : ... ».
+- Les secrets du déploiement vivent dans l'environnement GitHub `production`
+  (restreint à `main`), jamais au niveau du dépôt : un membre Write peut pousser
+  un workflow.
+- Le merge par l'auto-merge ne déclenche pas `deploy.yml` (règle GitHub sur
+  `GITHUB_TOKEN`) : Dokploy reconstruit quand même, le contrôle de prod attend
+  le lundi.
 
 ## API / Validateur
 
@@ -188,6 +247,20 @@ Les secrets (`GITHUB_TOKEN`, `TURNSTILE_SECRET`, `ORGANIZER_CODE`) sont des
 variables d'environnement Dokploy préfixées `PDC_`, lues par `pdc_secret()` ;
 absents, l'endpoint répond **503**. Mise en place : `DEPLOY.md`.
 
+### Connexion du CMS
+
+`/api/cms-auth.php` (logique dans `CmsAuth`) : le CMS du comité ne peut pas
+échanger un code OAuth dans le navigateur, il faut le secret client de la
+GitHub App. Portage PHP de `sveltia-cms-auth` (cf. `docs/cms-comite.md`, 4) :
+`GET` redirige vers GitHub avec un `state` en cookie, le rappel (`code`)
+compare le `state` (400 sinon) et remet le jeton à `/admin` par `postMessage`,
+`POST` JSON relaie le rafraîchissement. Secrets `PDC_CMS_GITHUB_CLIENT_ID`,
+`PDC_CMS_GITHUB_CLIENT_SECRET` (503 sans eux), origine
+`PDC_CMS_ALLOWED_ORIGIN` (défaut la prod). Rien n'est stocké. Le jeton n'est
+posté qu'à l'origine autorisée, **jamais à `'*'`** ; aucun en-tête CORS (même
+origine que `/admin`), un `Origin` étranger est refusé (403). Quota propre,
+30/min/IP.
+
 ### Invariants à ne pas casser
 
 - **La ban list n'est jamais optionnelle.** Si elle ne peut pas être chargée,
@@ -200,9 +273,11 @@ absents, l'endpoint répond **503**. Mise en place : `DEPLOY.md`.
   (`get_all_rarities`, via `prints_search_uri`), **Arena exclu** — pas sur la seule
   impression par défaut de Scryfall. Ne pas retomber sur `$card->rarity` seul
   (bug : Baleful Strix, rare par défaut mais commandant légal, était rejeté).
-- **`api/data/banlist.json` est le chemin canonique.** C'est le seul qui résout
+- **`api/data/banlist.json` est le seul chemin.** C'est le seul qui résout
   à l'identique dans le dépôt, dans `dist/` et en production, parce que `api/`
-  est ce qui est réellement déployé. `content/` n'est pas déployé.
+  est ce qui est réellement déployé. `content/` n'est pas déployé, et sa ban list
+  n'a plus de `cards` : il n'y a plus de repli dessus. Un checkout jamais
+  construit répond 503 (`npm test` et `npm run build` génèrent le fichier).
 - **Garde-fous d'abus** : 20 req/min/IP (429), 120 cartes distinctes max (422),
   20 lookups Scryfall de secours max par requête, 50 Ko max (413). Le coût réel
   n'est pas la taille du corps mais les noms inconnus : chacun déclenche une
@@ -219,8 +294,9 @@ absents, l'endpoint répond **503**. Mise en place : `DEPLOY.md`.
   texte brut : sinon la page publiée afficherait « (2X2) 117 » comme une carte.
 - **`X-Forwarded-For` est ignoré volontairement** dans `RateLimiter::client_id()`
   (falsifiable). Le lire nécessiterait une allow-list de proxys de confiance.
-- **Seuls les trois points d'entrée sont joignables** (`validate-deck`,
-  `submit-decklist`, `submit-tournament`). `lib/`, `cache/` et `data/` sont
+- **Seuls les quatre points d'entrée sont joignables** (`validate-deck`,
+  `submit-decklist`, `submit-tournament`, `cms-auth`). Le quatrième est la
+  connexion GitHub du CMS du comité, seul moyen d'y garder le secret client. `lib/`, `cache/` et `data/` sont
   refusés par `.htaccess` (Apache) — équivalent nginx en commentaire dedans.
 - **Le formulaire tournoi publie des résultats, pas des annonces.** Une date
   future est refusée (422 `date_future`) : `TournamentDetailPage` masque tout le
@@ -382,6 +458,10 @@ réencodées, pas des sources :
   le domaine de prod (`data-domains`). Un événement se déclare dans le balisage
   (`data-analytics="nom"` + `data-analytics-*`) et part par `track()` de
   `scripts/analytics.ts` : jamais d'appel direct à `umami`.
+- JSON-LD : toujours passer par `jsonLd()` de `Base.astro` (prop `schemas`),
+  qui échappe `<` en `\u003c`. Un `JSON.stringify` brut dans `set:html` laisse
+  un titre contenant `</script>` fermer la balise. `scripts/check-jsonld.mjs`
+  (CI) échoue sur tout bloc de `dist/` qui contient `</` ou n'est pas du JSON.
 - Un contrôle qui ne marche qu'avec JavaScript porte `data-needs-js` : il est
   masqué sans JS (`globals.css`, la classe `js` est posée dans `Base.astro`).
 
@@ -407,7 +487,14 @@ réencodées, pas des sources :
 
 ## Points d'Attention
 - `site/dist/`, `site/public/api/{data,cache}/` et `public/api/data/banlist.json`
-  sont générés — ne pas éditer
+  sont générés : ne pas éditer. De même `public/admin/sveltia-cms.js` et
+  `public/admin/chunks/` (copiés du paquet npm, version figée dans
+  `package.json` : monter de version = changer ce numéro). `tsconfig.json`
+  exclut `public/admin/` : `astro check` sur ce JS minifié épuise la mémoire.
+- `/admin` n'est jamais indexé : `noindex` dans `index.html` et `X-Robots-Tag`
+  dans son `.htaccess`, mais **pas** de `Disallow` dans `robots.txt` (un robot
+  qui ne peut pas explorer ne lit pas le `noindex`). Hors sitemap d'office
+  (fichiers de `public/`, pas des pages Astro).
 - Les données Scryfall sont récupérées **au build**, cache 30 j dans `site/.cache/`.
   `warm-scryfall-cache.mjs` (pre-build) les pré-remplit séquentiellement : sans lui,
   le build parallèle d'Astro se fait rate-limiter par Scryfall et les cartes

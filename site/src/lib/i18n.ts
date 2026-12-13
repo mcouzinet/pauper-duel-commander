@@ -18,7 +18,7 @@ const messages: Record<Locale, Record<string, unknown>> = { fr, en, it };
  * the locale the content is authored in, so it is the only one guaranteed
  * complete.
  */
-const FALLBACKS: Record<Locale, Locale[]> = {
+export const FALLBACKS: Record<Locale, Locale[]> = {
   fr: ['fr', 'en'],
   en: ['en', 'fr'],
   it: ['it', 'en', 'fr'],
