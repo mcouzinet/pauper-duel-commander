@@ -38,7 +38,8 @@ function collectNames() {
   const tournaments = join(ROOT, 'content', 'tournaments');
   for (const file of readdirSync(tournaments)) {
     const data = JSON.parse(readFileSync(join(tournaments, file), 'utf-8'));
-    const entries = [...data.top8.map(t => t.commanderName), ...data.metaList.map(m => m.name)];
+    // Le CMS omet une liste vide : `top8` et `metaList` peuvent manquer.
+    const entries = [...(data.top8 ?? []).map(t => t.commanderName), ...(data.metaList ?? []).map(m => m.name)];
     // "Commander // Partner" is fetched as two separate cards.
     for (const entry of entries) if (entry) entry.split('//').forEach(add);
   }

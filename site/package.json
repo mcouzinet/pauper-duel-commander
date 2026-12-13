@@ -4,9 +4,9 @@
   "version": "2.0.0",
   "private": true,
   "scripts": {
-    "predev": "node scripts/copy-banlist.mjs && node scripts/warm-scryfall-cache.mjs",
+    "predev": "node scripts/copy-banlist.mjs && node scripts/copy-admin.mjs && node scripts/warm-scryfall-cache.mjs",
     "dev": "astro dev",
-    "prebuild": "node scripts/copy-banlist.mjs && node scripts/warm-scryfall-cache.mjs",
+    "prebuild": "node scripts/copy-banlist.mjs && node scripts/copy-admin.mjs && node scripts/warm-scryfall-cache.mjs",
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
@@ -20,8 +20,10 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@sveltia/cms": "5.7.5",
     "@tailwindcss/vite": "^4.1.0",
     "tailwindcss": "^4.1.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "yaml": "2.9.1"
   }
 }

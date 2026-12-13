@@ -1,0 +1,21 @@
+# /admin : interface du CMS du comité (Sveltia CMS), cf. docs/cms-comite.md.
+#
+# Jamais indexé. Pas de `Disallow` dans robots.txt : un robot qui n'a pas le
+# droit d'explorer ne lit ni la balise ni cet en-tête, et l'URL pourrait être
+# indexée sans contenu. Le `noindex` suffit.
+#
+# no-cache : la config et le JS doivent être relus après chaque déploiement.
+# `Header set` (pas `always`) : c'est la table où public/.htaccess pose déjà
+# Cache-Control ; écrire dans l'autre enverrait deux en-têtes. Pour
+# index.html, la règle `.html` de la racine (max-age=0, must-revalidate)
+# s'applique après celle-ci, au même effet.
+#
+# Équivalent nginx :
+#   location /admin/ {
+#     add_header X-Robots-Tag "noindex, nofollow" always;
+#     add_header Cache-Control "no-cache" always;
+#   }
+<IfModule mod_headers.c>
+    Header always set X-Robots-Tag "noindex, nofollow"
+    Header set Cache-Control "no-cache"
+</IfModule>

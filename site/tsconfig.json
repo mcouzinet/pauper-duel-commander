@@ -7,6 +7,8 @@
       "@content/*": ["content/*"]
     }
   },
-  // promo/ holds the presentation video's sources, not site code (cf. CLAUDE.md)
-  "exclude": ["dist", "promo"]
+  // promo/ holds the presentation video's sources, not site code (cf. CLAUDE.md).
+  // public/admin/ holds Sveltia CMS, copied from npm (several MB of minified JS):
+  // type-checking it exhausts the heap.
+  "exclude": ["dist", "promo", "public/admin"]
 }

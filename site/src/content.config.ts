@@ -2,13 +2,20 @@ import { defineCollection } from 'astro:content';
 import { z } from 'astro/zod';
 import { glob } from 'astro/loaders';
 
+// Ces schémas ont un miroir : public/admin/config.yml (Sveltia CMS). Toute
+// modification ici s'y répercute (champ, facultatif, énumération), sinon un
+// enregistrement depuis /admin perd le champ ou casse le build.
+// Le CMS omet un champ facultatif laissé vide (omit_empty_optional_fields) :
+// d'où les `.default('')` sur les chaînes que le contenu laisse parfois vides,
+// et `.default(null)` sur `decklistSlug`. Le type vu par les pages ne change pas.
+
 const tournaments = defineCollection({
   loader: glob({ pattern: '**/*.json', base: './content/tournaments' }),
   schema: z.object({
     title: z.string(),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     location: z.string(),
-    city: z.string(),
+    city: z.string().default(''),
     // 0 = capacity not announced yet; every display guards on `> 0`.
     playerCount: z.number().min(0).default(0),
     actualPlayerCount: z.number().nullable().optional(),
@@ -16,18 +23,18 @@ const tournaments = defineCollection({
     details: z.string().optional(),
     top8: z.array(z.object({
       place: z.number().min(1).max(8),
-      playerName: z.string(),
+      playerName: z.string().default(''),
       commanderName: z.string(),
-      score: z.string(),
-      decklistSlug: z.string().nullable(),
+      score: z.string().default(''),
+      decklistSlug: z.string().nullable().default(null),
     })).max(8).default([]),
     // The rest of the final standings, after the top 8 (which `top8` holds).
     // Display only: the meta keeps reading `metaList`, which must agree.
     standings: z.array(z.object({
       place: z.number().min(1),
-      playerName: z.string(),
+      playerName: z.string().default(''),
       commanderName: z.string(),
-      score: z.string(),
+      score: z.string().default(''),
       decklistSlug: z.string().nullable().optional(),
     })).default([]),
     metaList: z.array(z.object({

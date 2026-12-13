@@ -726,6 +726,25 @@ Acceptation :
   ouvert 4) et aucune clé perdue. Si le reformatage est massif, un commit de
   normalisation séparé le précède.
 
+Écarts constatés à l'implémentation de T4 :
+- Le contenu laisse vides `city` (6 tournois), `top8[].playerName` (9) et
+  `top8[].score` (48) : obligatoires dans le CMS, ces entrées ne se
+  réenregistraient plus ; facultatifs, le CMS les omet et zod échouait. Ces
+  chaînes (et celles de `standings`) passent en `.default('')`, comme
+  `decklistSlug` en `.default(null)`. `check-cms-config.mjs` contrôle aussi
+  qu'une clé vide dans le contenu n'est pas obligatoire dans le CMS.
+- Sveltia 5.7.5 refuse de démarrer sans `media_folder`, bien que le schéma
+  JSON du paquet ne l'exige pas : déclaré (`site/public/img/uploads`), jamais
+  écrit.
+- Indentation (point ouvert 4) : `output.json.indent_size: 4`, et un commit de
+  normalisation a réindenté les 9 fichiers qui ne l'étaient pas.
+- `tsconfig.json` exclut `public/admin/` (sinon `astro check` épuise la mémoire
+  sur le JS copié) ; `warm-scryfall-cache.mjs` tolère `top8`/`metaList` absents.
+- Simulation d'un réenregistrement de tout le contenu (ordre des champs de
+  `config.yml`, champs facultatifs vides omis) : `dist/` identique au build
+  d'avant, sitemap compris. Le réenregistrement réel en mode dépôt local reste
+  à faire à la main (Chrome ou Edge).
+
 ### T5. Règles et FAQ en contenu
 
 But : le comité édite le règlement et la FAQ dans les trois langues (cf. 8).

@@ -76,6 +76,12 @@ jobs:
         working-directory: site
         run: node scripts/check-jsonld.mjs
 
+      # Un champ du contenu absent de public/admin/config.yml disparaîtrait au
+      # premier enregistrement depuis /admin : le CMS doit tout déclarer.
+      - name: Config du CMS
+        working-directory: site
+        run: node scripts/check-cms-config.mjs
+
       - name: Type check
         working-directory: site
         run: npx astro check

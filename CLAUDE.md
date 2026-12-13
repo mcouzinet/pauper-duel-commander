@@ -40,6 +40,7 @@ site/
 ├── public/
 │   ├── .htaccess                # Redirections 301 des anciennes URLs WordPress
 │   ├── robots.txt, favicon.ico
+│   ├── admin/                   # CMS du comité (Sveltia) : index.html, config.yml, .htaccess
 │   ├── api/                     # API PHP, déployée telle quelle
 │   │   ├── validate-deck.php    # Validation d'un deck (public)
 │   │   ├── submit-decklist.php  # Soumission decklist -> PR (public modéré)
@@ -77,6 +78,8 @@ site/
 ├── promo/reel/                  # Sources de la vidéo de présentation (cf. plus bas)
 ├── scripts/
 │   ├── copy-banlist.mjs         # content/banlist.json -> public/api/data/ (+ cards = union)
+│   ├── copy-admin.mjs           # node_modules/@sveltia/cms -> public/admin/ (sans .map)
+│   ├── check-cms-config.mjs     # CI : config.yml déclare toutes les clés du contenu
 │   ├── check-jsonld.mjs         # CI : aucun bloc JSON-LD de dist/ ne contient « </ »
 │   ├── warm-scryfall-cache.mjs  # pré-remplit le cache Scryfall avant le build
 │   ├── check-commander-names.mjs # audit des généraux des tournois (nom exact, peu commune)
@@ -106,6 +109,21 @@ relance un build. Détails dans `DEPLOY.md`.
 
 Les JSON de `site/content/` sont édités à la main. Schémas dans
 `src/content.config.ts` (zod) — toute modification de forme doit y être répercutée.
+
+Le CMS du comité (`/admin`, Sveltia CMS, cf. `docs/cms-comite.md`) édite ces
+mêmes JSON. **Toute modification de `content.config.ts` est répercutée dans
+`public/admin/config.yml`** (champ, facultatif, énumération), et inversement :
+le CMS réécrit un fichier entier avec les seuls champs qu'il connaît, un champ
+oublié disparaît au premier enregistrement. `scripts/check-cms-config.mjs` (CI)
+vérifie que chaque clé du contenu est déclarée, et qu'une clé laissée vide
+quelque part n'y est pas obligatoire. Correspondance : zod obligatoire sans
+défaut = `required: true` ; `.optional()`, `.nullable()`, `.default()` =
+`required: false`. Le CMS **omet** un champ facultatif vide
+(`omit_empty_optional_fields`) : une chaîne que le contenu laisse parfois vide
+porte donc `.default('')` côté zod (`city`, `playerName`, `score`), et
+`decklistSlug` `.default(null)`, sinon le build casse. Les JSON sont indentés à
+4 espaces (`output.json`), comme le CMS les écrit. `matches/` n'est pas dans le
+CMS.
 
 `banlist.json` a deux listes d'affichage (`bannedAsCommander`, `bannedInDeck`).
 `cards`, leur **union**, seule lue par le validateur, n'est **plus écrite à la
@@ -433,7 +451,14 @@ réencodées, pas des sources :
 
 ## Points d'Attention
 - `site/dist/`, `site/public/api/{data,cache}/` et `public/api/data/banlist.json`
-  sont générés — ne pas éditer
+  sont générés : ne pas éditer. De même `public/admin/sveltia-cms.js` et
+  `public/admin/chunks/` (copiés du paquet npm, version figée dans
+  `package.json` : monter de version = changer ce numéro). `tsconfig.json`
+  exclut `public/admin/` : `astro check` sur ce JS minifié épuise la mémoire.
+- `/admin` n'est jamais indexé : `noindex` dans `index.html` et `X-Robots-Tag`
+  dans son `.htaccess`, mais **pas** de `Disallow` dans `robots.txt` (un robot
+  qui ne peut pas explorer ne lit pas le `noindex`). Hors sitemap d'office
+  (fichiers de `public/`, pas des pages Astro).
 - Les données Scryfall sont récupérées **au build**, cache 30 j dans `site/.cache/`.
   `warm-scryfall-cache.mjs` (pre-build) les pré-remplit séquentiellement : sans lui,
   le build parallèle d'Astro se fait rate-limiter par Scryfall et les cartes
