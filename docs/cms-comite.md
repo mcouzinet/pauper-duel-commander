@@ -41,7 +41,7 @@ l'API GitHub. Ce qui les départage, d'après leur documentation officielle :
 | Publication par PR | modes `preview` et `editorial_workflow` : une branche et une PR par entrée ; au Publish, si des checks requis tournent, **active l'auto-merge GitHub** et attend | editorial workflow (PR par entrée), merge direct par l'API, sans gestion des checks requis |
 | Branche protégée | documenté : le flux par PR continue de marcher | non documenté |
 | i18n | natif, plusieurs structures de fichiers | présent, plus limité |
-| Embarquement | un seul fichier JS, versionné par npm (`@sveltia/cms`) | bundle plus lourd |
+| Embarquement | `dist/` du paquet npm `@sveltia/cms` : `sveltia-cms.js` (2,6 Mo) et 60 morceaux chargés à la demande dans `chunks/` | bundle plus lourd |
 
 **Décision : Sveltia CMS.** Trois raisons décisives :
 
@@ -51,8 +51,13 @@ l'API GitHub. Ce qui les départage, d'après leur documentation officielle :
    est installée, expirant en 8 h. Une OAuth App donnerait au navigateur du
    membre un jeton `public_repo` valable sur tous ses dépôts publics, sans
    expiration.
-3. Un seul fichier JS, que l'on sert nous-mêmes (cf. 3.4) : pas de CDN tiers,
-   comme les polices.
+3. Un JS que l'on sert nous-mêmes (cf. 3.4). **Pas tout à fait sans CDN** :
+   vérifié dans `@sveltia/cms@5.7.5`, l'interface télécharge ses traductions
+   (`unpkg.com/@sveltia/cms@<version>/locales/fr.json`) et ses polices
+   (`cdn.jsdelivr.net/fontsource/...`) à l'exécution, et retombe sur unpkg pour
+   un morceau de `chunks/` introuvable à côté du script. Cela ne touche que
+   `/admin` (les membres), pas les pages publiques. Accepté en v1 ; à durcir
+   par une CSP sur `/admin` si on veut l'interdire (cf. 9).
 
 Risque accepté : projet porté par un petit nombre de mainteneurs. La sortie
 reste du JSON dans git : changer de CMS plus tard ne touche pas au contenu.
@@ -91,9 +96,18 @@ Enregistrer  ──►  branche cms/<collection>/<slug> + PR brouillon (créées
 
 - `publish_mode: preview` (un seul état, Brouillon) plutôt que
   `editorial_workflow` (trois états de relecture qui n'ont pas de sens ici).
-  Sveltia crée une branche `cms/<collection>/<slug>` et une PR brouillon à
-  l'enregistrement, et ajoute des commits à la même branche aux enregistrements
-  suivants.
+  Sveltia crée une branche `cms/<collection>/<slug>` et une PR brouillon
+  (étiquette `sveltia-cms/draft`) à l'enregistrement, et ajoute des commits à la
+  même branche aux enregistrements suivants.
+- `allow_incomplete_drafts: false` (forme objet de `publish_mode`) : la doc de
+  Sveltia indique qu'un brouillon peut être enregistré avec des champs requis
+  vides. Ici enregistrer publie : il faut que l'éditeur refuse l'enregistrement
+  incomplet, la CI n'étant que le dernier filet.
+- Le nom de branche est **déterministe** (une branche par entrée). Une branche
+  `cms/...` laissée après un merge entre en collision avec la prochaine
+  modification de la même entrée. « Automatically delete head branches » est
+  donc un **prérequis** (cf. 10), pas du rangement ; à défaut,
+  `cms-auto-merge.yml` doit supprimer la branche après le merge.
 - `squash_merges: true` dans `backend`, pour garder l'historique de `main` en
   squash comme aujourd'hui.
 - Le bouton « Publier » de Sveltia reste disponible et fait la même chose
@@ -111,11 +125,27 @@ Permissions : `contents: write`, `pull-requests: write`, rien d'autre.
 
 1. Liste des fichiers modifiés (`gh pr diff --name-only`). Si un seul est hors
    de `site/content/` : commentaire « modification hors contenu, relecture du
-   mainteneur nécessaire », pas d'auto-merge. Garde-fou contre une branche
-   `cms/...` poussée à la main avec du code.
+   mainteneur nécessaire » **et `gh pr merge --disable-auto`**. Désarmer est
+   indispensable : l'auto-merge armé au premier commit (contenu seul) reste
+   armé quand un commit suivant ajoute du code, GitHub ne le retire pas pour un
+   auteur qui a le droit Write. Garde-fou contre une erreur (une branche
+   `cms/...` poussée à la main avec du code), **pas une barrière de sécurité** :
+   sur `pull_request`, le workflow exécuté est celui de la branche de la PR, et
+   un membre Write peut de toute façon merger une PR verte (cf. 9).
 2. `gh pr edit --add-label cms`, `gh pr ready`, `gh pr merge --auto --squash`.
+   (`gh pr ready` avec `GITHUB_TOKEN` : à vérifier au premier essai.)
 
 Une vingtaine de lignes, aucun secret ajouté (`GITHUB_TOKEN`).
+
+**`ci.yml` doit exclure `cms/**` de son déclencheur `push`** (`branches-ignore:
+[main, 'cms/**']`). Sveltia pousse la branche avant d'ouvrir la PR : sans
+exclusion, deux exécutions publient un check « build & test » sur le même
+commit, l'une sur `push` (sans contexte de PR, donc sans base pour lister les
+decklists modifiées), l'autre sur `pull_request`. GitHub retient l'une des deux
+pour le check requis ; si c'est la verte de `push`, une decklist illégale
+passerait. Une seule exécution par commit, sur `pull_request`, lève
+l'ambiguïté. À défaut, la validation (7) doit calculer sa base (`origin/main`)
+de la même façon sur les deux événements.
 
 Conséquence connue : un merge effectué par l'auto-merge armé avec
 `GITHUB_TOKEN` ne déclenche pas d'autre workflow (règle GitHub). Dokploy n'est
@@ -140,6 +170,34 @@ Voir points ouverts (jeton d'une GitHub App dédiée si on le veut).
   branche, la CI repart.
 - Scryfall injoignable : la validation échoue, donc rien n'est publié
   (fail-closed, même logique que la ban list). « Re-run » dans l'onglet Checks.
+- Si un merge de PR est en conflit, GitHub ne lance **aucune** exécution
+  `pull_request` : pas de check rouge, donc pas de commentaire. La PR attend
+  sans rien dire. Voir 3.5.
+
+### 3.5 Deux membres qui éditent en même temps
+
+- **Même entrée** (même tournoi, ou la ban list, fichier unique) : les deux
+  éditions visent la même branche `cms/<collection>/<slug>` tant que la
+  première n'est pas mergée (comportement exact de Sveltia dans ce cas : à
+  vérifier au premier essai) ; après, la seconde part de `main` à jour. Le
+  risque est une branche ouverte depuis longtemps sur un fichier modifié
+  ailleurs entre-temps : conflit, PR bloquée sans message (cf. 3.3). Parade :
+  `cms-auto-merge.yml` tourne aussi sur `schedule` (quotidien) et commente
+  toute PR `cms/...` dont `mergeable` vaut `CONFLICTING` ; résolution par le
+  mainteneur, ou abandon du brouillon et nouvelle saisie.
+- **Entrées différentes** : `strict_required_status_checks_policy: false`,
+  donc chaque PR est testée contre `main` tel qu'il était à son dernier
+  commit, et n'est pas retestée quand `main` avance. Deux PR vertes séparément
+  peuvent casser ensemble (une decklist supprimée par l'une, liée par le
+  tournoi de l'autre). Conséquence : le build Dokploy de `main` échoue (le
+  conteneur précédent reste en ligne) et la CI de toutes les PR suivantes est
+  rouge jusqu'à correction. Risque accepté (rare, visible, sans contenu illégal
+  publié) ; « Require branches to be up to date » le supprimerait mais
+  obligerait à mettre chaque branche à jour à la main, l'auto-merge ne le fait
+  pas.
+- **Ordre decklist puis tournoi** : le widget de relation ne propose que les
+  decklists déjà sur `main`. Le membre attend le merge de ses decklists, recharge
+  `/admin`, puis renseigne le top 8.
 
 ### 3.4 `/admin`
 
@@ -147,12 +205,17 @@ Voir points ouverts (jeton d'une GitHub App dédiée si on le veut).
   charge `sveltia-cms.js` servi depuis `/admin/`.
 - Le JS vient du paquet npm `@sveltia/cms` (devDependency, version figée dans le
   lockfile), copié dans `public/admin/` par un script `prebuild` (comme
-  `copy-banlist.mjs`) et ignoré par git. Mise à jour = montée de version npm, en
-  PR, testée par la CI.
+  `copy-banlist.mjs`) et ignoré par git. Copier `sveltia-cms.js` **et le
+  dossier `chunks/`** (le script les cherche à côté de lui avant unpkg), sans
+  les `.map` (32 Mo inutiles dans l'image). Mise à jour = montée de version
+  npm, en PR, testée par la CI.
 - `site/public/admin/config.yml` : la configuration (cf. 5).
 - `site/public/admin/.htaccess` : `Header set X-Robots-Tag "noindex, nofollow"`
   et `Cache-Control: no-cache` (la config doit être relue après un déploiement).
-- `robots.txt` : `Disallow: /admin/`.
+- `robots.txt` : **pas** de `Disallow: /admin/`. Un robot qui n'a pas le droit
+  d'explorer la page ne lit ni la balise ni l'en-tête `noindex`, et l'URL peut
+  alors être indexée sans contenu si un lien externe la cite. Le `noindex`
+  (balise et `X-Robots-Tag`) suffit.
 - Sitemap : `@astrojs/sitemap` ne liste que les pages Astro ; `public/admin/`
   n'en est pas une. Rien à faire, à vérifier dans `dist/sitemap-0.xml`.
 - Le site reste 100 % statique : `/admin` est un fichier HTML et un JS ; tout
@@ -204,8 +267,19 @@ Comportement de l'endpoint (un seul fichier, trois cas) :
   `authorizing:github` puis `postMessage("authorization:github:success:{…}")`
   **à la seule origine autorisée** (jamais `*` pour le message qui porte le
   jeton), en-têtes `Cache-Control: no-store`, cookie effacé.
-- `POST` `grant_type=refresh_token` : relaie le rafraîchissement à GitHub
-  avec le secret, renvoie la réponse JSON. CORS limité à l'origine du site.
+- `POST` (corps **JSON** `{"grant_type":"refresh_token","refresh_token":"…"}`,
+  pas un formulaire ; c'est ce qu'envoie Sveltia d'après `sveltia-cms-auth`,
+  qui le reçoit sur la même URL que `auth_endpoint`) : relaie le
+  rafraîchissement à GitHub avec le secret, renvoie la réponse JSON en
+  `no-store`. `/admin` et l'endpoint ont la même origine : **aucun en-tête
+  CORS** à émettre (en émettre ouvrirait l'endpoint à d'autres origines pour
+  rien) ; refuser un `Origin` présent et différent de l'origine autorisée.
+- La page de rappel n'envoie le jeton qu'en réponse au message
+  `authorizing:github` reçu de `window.opener`, après avoir vérifié
+  `event.origin` contre l'origine autorisée (le Worker officiel saute ce
+  contrôle quand `ALLOWED_DOMAINS` est vide : ici l'origine a toujours une
+  valeur par défaut). En-têtes `X-Frame-Options: DENY` et
+  `Content-Security-Policy: frame-ancestors 'none'` sur toutes les réponses.
 - Rate limit par IP (`RateLimiter`, quota propre, ex. 30/min).
 - Secrets absents : **503**, comme les formulaires.
 - Rien n'est stocké côté serveur.
@@ -256,7 +330,7 @@ ajouter dans `CLAUDE.md`). Sortie : `format: json`,
 | `actualPlayerCount` | number int | non | |
 | `signupUrl` | string | non | |
 | `details` | text | non | **chaîne unique non localisée, délibéré** (aide du champ le rappelle) |
-| `top8` | list, `max: 8` | non | `place` (int 1..8), `playerName`, `commanderName`, `score` (`pattern` `^\d+-\d+-\d+$\|^\?\?\?$`), `decklistSlug` (relation vers decklists, facultatif) |
+| `top8` | list, `max: 8` | non | `place` (int 1..8), `playerName`, `commanderName`, `score` (chaîne libre, **sans `pattern`** : zod n'en a pas, et le contenu actuel contient 48 scores vides et des bilans à deux nombres, « 3-1 », qu'un motif `V-D-N` rendrait impossibles à réenregistrer), `decklistSlug` (relation vers decklists, facultatif ; 25 entrées actuelles valent `""`, traité comme absent par les pages) |
 | `standings` | list | non | mêmes champs, `place` int ≥ 1 |
 | `metaList` | list | non | `name`, `count` int ≥ 1 |
 
@@ -351,10 +425,32 @@ publication directe, c'est la CI requise qui le garantit.
   `DecklistParser::to_text(parse())`) : un export Moxfield collé brut est refusé
   avec la consigne, sinon la page afficherait « (2X2) 117 » comme une carte.
 - Étape de `ci.yml` (`fetch-depth: 0` sur le checkout) :
-  `git diff --name-only --diff-filter=AM origin/$BASE...HEAD -- site/content/decklists/`
-  puis le script sur ces fichiers. Seules les decklists ajoutées ou modifiées
+  `git diff --name-only --no-renames --diff-filter=AM origin/$BASE...HEAD -- site/content/decklists/`
+  puis le script sur ces fichiers. `--no-renames` est nécessaire : avec la
+  détection de renommage par défaut, un fichier renommé et modifié sort en `R`
+  et échappe à `--diff-filter=AM`. Seules les decklists ajoutées ou modifiées
   sont validées : une liste historique devenue illégale par une annonce reste
   publiée (elle était légale quand elle a été jouée).
+- **Ne revalider que si `cards`, `commander` ou `partner` ont changé** par
+  rapport à la base (le script lit les deux versions du JSON). Sinon corriger
+  l'auteur ou poser l'étiquette `debutant` sur une liste historique devenue
+  illégale serait refusé, alors que la liste elle-même ne change pas.
+- **Forme « quantité nom »** : comparer après normalisation des fins de ligne
+  (`\r\n` vers `\n`) et des espaces de bord. Mesuré le 13 décembre : sans
+  normalisation, 44 des 131 listes actuelles seraient refusées dès qu'on y
+  touche (33 n'ont que des `\r\n`) ; après, 11 restent non canoniques (ligne
+  sans quantité, carte en double, général dans la liste). Pour celles-là le
+  message d'erreur donne la forme attendue, à recoller dans le champ.
+- **Noms canoniques** (lacune existante du validateur, aggravée par la
+  publication directe) : `ScryfallService::search_card_by_name()` retombe sur
+  une recherche toutes langues, et `check_ban_list()` compare le nom **tel
+  qu'il est écrit**. Une carte bannie écrite sous son nom français est donc
+  trouvée sur Scryfall et passe la règle 9. Le script exige que chaque nom
+  (cartes, général, partenaire) soit égal, à la casse près, au `name` renvoyé
+  par Scryfall (ou à sa face avant pour une carte double), et sinon le refuse en
+  donnant le nom canonique. Correctif de fond à faire aussi dans
+  `DeckValidator` (comparer la ban list au nom Scryfall), avec un test et sa
+  fixture : il protège aussi le validateur public et les formulaires.
 - Si des fichiers de `site/content/tournaments/` changent :
   `node scripts/check-commander-names.mjs` (nom exact, au moins une impression
   peu commune). Il travaille sur le cache du build et sort en 1 sur une
@@ -382,8 +478,17 @@ et `rules.faq` dans ces catalogues, lus par `RulesPage.astro` et
   `site/content/rules/{fr,en,it}.json` (forme inchangée).
 - Une collection Astro `rules` avec son schéma zod (sections → articles →
   `sub`, `link` facultatif), et un accesseur dans `lib/` qui replie `it` sur
-  `en` comme `t()`. `RulesPage` et `FormatComparison` le lisent au lieu de
-  `messagesFor()`.
+  `en` comme `t()`. `RulesPage` le lit au lieu de `messagesFor()` (vérifié :
+  `FormatComparison` ne lit pas `rulesDoc`, seul son commentaire le cite ; ses
+  cellules viennent des clés `compare.*` de l'i18n). Le repli se fait **par
+  fichier entier** (un `it.json` absent ou vide), pas article par article : les
+  trois fichiers sont des listes indépendantes, apparier deux listes par indice
+  mélangerait des articles quand une langue a un article de plus.
+- **Limite à écrire dans la doc membre** : modifier le texte du règlement ne
+  change que la page Règles. Le validateur (`DeckValidator`, 9 règles codées en
+  PHP), le résumé des règles (`validator.*`), le tableau comparatif
+  (`compare.*`) et la vidéo de présentation restent tels quels. Un changement
+  de règle (pas de formulation) passe par le mainteneur.
 - Côté CMS : collection fichier i18n Sveltia (`structure: multiple_files`,
   `locales: [fr, en, it]`, `default_locale: fr`) avec listes imbriquées
   (sections, articles, sous-articles). L'italien est facultatif à
@@ -421,10 +526,11 @@ utilisateur est l'intersection de ces droits et de ceux du membre ; il expire en
 | Decklist illégale publiée | validation PDC en CI requise (7) |
 | Union de la ban list oubliée | calculée au build (6) |
 | Contenu cassant le build | CI requise : rien n'est mergé |
-| Branche `cms/...` poussée à la main avec du code | `cms-auto-merge.yml` n'arme l'auto-merge que si tout est sous `site/content/` |
+| Branche `cms/...` poussée à la main avec du code | `cms-auto-merge.yml` n'arme l'auto-merge que si tout est sous `site/content/`, et le désarme si un commit suivant sort de ce dossier (garde-fou contre l'erreur, pas contre un membre Write malveillant) |
+| Contenu HTML dans un champ (`details`, notes) | Astro échappe le texte dans le balisage ; seul le JSON-LD ci-dessus ne l'était pas |
 | Un membre Write merge lui-même une PR de code verte (0 approbation requise) | risque résiduel accepté : membres de confiance, tout est tracé. Parade forte possible : CODEOWNERS + revue des propriétaires de code, mais sans bypass elle bloquerait aussi les PR du mainteneur ; à décider (points ouverts) |
 | Un membre Write pousse une branche qui modifie un workflow et lit un secret | déplacer `DOKPLOY_DEPLOY_URL` dans l'environnement `production` restreint à `main`, `deploy.yml` déclare `environment: production` |
-| Vol du jeton par XSS sur le domaine | le site n'injecte pas de HTML venant du contenu (`set:html` seulement sur des symboles de mana) ; le jeton est limité au dépôt et expire en 8 h |
+| Vol du jeton par XSS sur le domaine | **la parade annoncée était fausse.** `Base.astro` écrit les données structurées par `set:html={JSON.stringify(schema)}` dans un `<script type="application/ld+json">`, et ces schémas contiennent du contenu : titre et lieu d'un tournoi, FAQ, decklists. `JSON.stringify` n'échappe pas `</script>` : un titre de tournoi contenant `</script><script>…` exécute du code sur toutes les pages du tournoi, même origine que `/admin`, donc lit le jeton **et le jeton de rafraîchissement** (6 mois) du `localStorage`. **Prérequis de la v1** : échapper `<` en `<` dans ces deux `set:html` (une ligne), avec un contrôle. Restent sur la même origine des scripts tiers (Umami, Turnstile sur les formulaires) : un `/admin` sur un sous-domaine isolerait le jeton (v2). Retirer le collaborateur neutralise un jeton volé (droits = intersection). |
 | Abus de `cms-auth.php` | state CSRF en cookie, origine en allow-list, rate limit, aucune donnée stockée, 503 sans secrets |
 | Erreur de contenu publiée | chaque publication est une PR avec son auteur : `git revert` en PR, ou réédition dans le CMS |
 
@@ -442,8 +548,9 @@ utilisateur est l'intersection de ces droits et de ceux du membre ; il expire en
    `PDC_CMS_GITHUB_CLIENT_ID`, `PDC_CMS_GITHUB_CLIENT_SECRET`, puis redéployer.
 3. **Réglages du dépôt** :
    - « Allow auto-merge » : déjà actif, à laisser.
-   - « Automatically delete head branches » : à activer (les branches `cms/...`
-     s'accumuleraient sinon).
+   - « Automatically delete head branches » : à activer **avant le premier
+     essai** (une branche `cms/...` restante entre en collision avec la
+     prochaine édition de la même entrée, cf. 3.1).
    - Créer l'étiquette `cms`.
    - Déplacer `DOKPLOY_DEPLOY_URL` dans l'environnement `production` (branche
      `main` seulement).
@@ -456,9 +563,11 @@ utilisateur est l'intersection de ces droits et de ceux du membre ; il expire en
 ## 11. Points ouverts
 
 1. **`require_extra_approval_for_unattributed_changes: true`** dans le ruleset :
-   paramètre récent, sa sémantique exacte n'est pas vérifiée. S'il exige une
-   approbation pour des commits faits via une App, l'auto-merge attendrait
-   indéfiniment. À tester au premier essai ; le désactiver si besoin.
+   pas de documentation officielle GitHub trouvée le 13 décembre. Les sources
+   secondaires le décrivent comme une approbation **supplémentaire** pour les
+   PR non attribuées à une personne (agents), quand la règle de base en exige
+   au moins une. Ici la base est à 0 et les PR du CMS sont attribuées au membre
+   (jeton utilisateur) : effet probablement nul. À confirmer au premier essai.
 2. **Contrôle post-déploiement après une publication du CMS** : non déclenché
    (merge par `GITHUB_TOKEN`). Accepté en v1. Sinon : jeton d'une GitHub App
    dédiée dans `cms-auto-merge.yml` (actions/create-github-app-token).
