@@ -1,0 +1,129 @@
+name: CMS auto-merge
+
+# Publication directe du CMS du comité (/admin), cf. docs/cms-comite.md, 3.
+#
+# « main » est protégée (ruleset « Protect main » : PR et « build & test »
+# requis, aucun bypass). Enregistrer dans /admin pousse donc une branche
+# cms/<collection>/<slug> et ouvre une PR brouillon. Ce workflow la publie sans
+# clic humain : étiquette « cms », PR marquée prête, auto-merge squash armé.
+# GitHub merge seul quand « build & test » (ci.yml) est vert ; rouge, la PR
+# reste ouverte et ci.yml commente en français.
+#
+# Garde-fou : l'auto-merge n'est armé que si TOUS les fichiers de la PR sont
+# sous site/content/. Sinon il est désarmé (un auto-merge armé par un premier
+# commit de contenu le reste quand un commit suivant ajoute du code). C'est un
+# filet contre l'erreur, pas une barrière de sécurité : sur `pull_request`, le
+# workflow exécuté est celui de la branche, et un membre Write peut merger une
+# PR verte lui-même (cf. docs/cms-comite.md, 9).
+#
+# Un merge fait par l'auto-merge armé avec GITHUB_TOKEN ne déclenche aucun
+# autre workflow (règle GitHub) : Dokploy reconstruit quand même (il écoute son
+# application GitHub), mais le contrôle de prod de deploy.yml attend le rebuild
+# hebdomadaire.
+#
+# Chaque jour, les PR cms/... en conflit sont signalées par un commentaire :
+# GitHub ne lance aucune CI sur une PR en conflit, elle attendrait sans bruit.
+
+on:
+  pull_request:
+    branches: [main]
+    # converted_to_draft : repasser une PR en brouillon désarme l'auto-merge.
+    types: [opened, synchronize, reopened, converted_to_draft]
+  schedule:
+    - cron: '0 6 * * *'
+  # Pour essayer le signalement des conflits sans attendre le lendemain.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cms-auto-merge-${{ github.event.pull_request.number || 'conflits' }}
+  cancel-in-progress: true
+
+jobs:
+  publier:
+    name: publication
+    # Branches du CMS de ce dépôt seulement (jamais une fork).
+    if: >-
+      github.event_name == 'pull_request'
+      && startsWith(github.head_ref, 'cms/')
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      DRAFT: ${{ github.event.pull_request.draft }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Périmètre, puis auto-merge
+        run: |
+          # Fichiers de la PR, anciens noms des renommages compris (déplacer
+          # site/src/x vers site/content/x sort du contenu). Si l'API échoue,
+          # le job échoue avant d'armer quoi que ce soit.
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          outside=$(printf '%s\n' "$files" | grep -v '^site/content/' | sort -u || true)
+
+          if [ -n "$outside" ]; then
+            gh pr merge "$PR" --disable-auto 2>/dev/null || true
+            marker="<!-- cms-hors-contenu:$HEAD_SHA -->"
+            if ! grep -qF "$marker" <<< "$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq '.[].body')"; then
+              {
+                echo "$marker"
+                echo "**Publication automatique suspendue** : cette PR modifie des fichiers hors de \`site/content/\`."
+                echo "Elle attend la relecture du mainteneur."
+                echo
+                echo '```'
+                echo "$outside"
+                echo '```'
+              } > "$RUNNER_TEMP/comment.md"
+              gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+            fi
+            echo "::warning::hors de site/content/, auto-merge désarmé : $(echo "$outside" | tr '\n' ' ')"
+            exit 0
+          fi
+
+          # L'étiquette est créée à la main (DEPLOY.md) : absente, on publie
+          # quand même, elle ne sert qu'à trier les PR.
+          gh pr edit "$PR" --add-label cms || echo "::warning::étiquette « cms » introuvable, cf. DEPLOY.md"
+          if [ "$DRAFT" = true ]; then gh pr ready "$PR"; fi
+          gh pr merge "$PR" --auto --squash
+
+  conflits:
+    name: conflits
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Signaler les PR du CMS en conflit
+        run: |
+          # ponytail: `mergeable` vaut UNKNOWN tant que GitHub ne l'a pas
+          # calculé ; la liste le déclenche, la PR est vue le lendemain.
+          rows=$(gh pr list --state open --limit 200 \
+            --json number,headRefName,headRefOid,mergeable,isCrossRepository \
+            --jq '.[] | select((.headRefName | startswith("cms/")) and (.isCrossRepository | not) and .mergeable == "CONFLICTING") | "\(.number) \(.headRefOid)"')
+          while read -r pr sha; do
+            [ -n "$pr" ] || continue
+            # Un commentaire par état de la branche, pas un par jour.
+            marker="<!-- cms-conflit:$sha -->"
+            if grep -qF "$marker" <<< "$(gh api --paginate "repos/$GH_REPO/issues/$pr/comments" --jq '.[].body')"; then
+              continue
+            fi
+            {
+              echo "$marker"
+              echo "**Publication bloquée** : ce changement entre en conflit avec une autre modification déjà publiée."
+              echo "Rien n'est en ligne, et rien ne bougera sans intervention."
+              echo
+              echo "Prévenir le mainteneur, ou supprimer ce brouillon dans /admin puis refaire la saisie (elle repartira de la version publiée)."
+            } > "$RUNNER_TEMP/comment.md"
+            gh pr comment "$pr" --body-file "$RUNNER_TEMP/comment.md" < /dev/null
+            echo "PR #$pr signalée"
+          done <<< "$rows"

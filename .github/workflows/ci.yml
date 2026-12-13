@@ -159,7 +159,9 @@ jobs:
       # quinze liens "Deck" des top 8 ont pointé dans le vide pendant des mois.
       - name: Liens internes
         working-directory: site/dist
+        # Script JS entre apostrophes : ses ${...} sont pour node, pas le shell.
         run: |
+          # shellcheck disable=SC2016
           node -e '
             const fs = require("fs"), path = require("path");
             const pages = [];

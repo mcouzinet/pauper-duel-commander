@@ -137,6 +137,12 @@ Permissions : `contents: write`, `pull-requests: write`, rien d'autre.
 
 Une vingtaine de lignes, aucun secret ajouté (`GITHUB_TOKEN`).
 
+Implémenté (T6) : déclenché aussi sur `converted_to_draft` (repasser une PR en
+brouillon désarme l'auto-merge, le workflow le réarme), fichiers lus par l'API
+(`pulls/<n>/files`, anciens noms des renommages compris), un commentaire par
+commit hors contenu et un par état de branche en conflit (marqueur caché), pas
+un par exécution.
+
 **`ci.yml` doit exclure `cms/**` de son déclencheur `push`** (`branches-ignore:
 [main, 'cms/**']`). Sveltia pousse la branche avant d'ouvrir la PR : sans
 exclusion, deux exécutions publient un check « build & test » sur le même

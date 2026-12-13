@@ -103,7 +103,82 @@ curl -i 127.0.0.1:8000/api/cms-auth.php   # 302 vers github.com, cookie pdc_cms_
 ```
 
 **Secret GitHub** `DOKPLOY_DEPLOY_URL` : l'URL du webhook de déploiement de
-l'application (onglet Deployments de Dokploy), utilisée par `deploy.yml`.
+l'application (onglet Deployments de Dokploy), utilisée par `deploy.yml`. Il
+vit dans l'**environnement `production`**, restreint à `main` (cf. plus bas) :
+un membre du comité a le droit Write et pourrait pousser une branche dont un
+workflow lirait un secret de dépôt.
+
+## CMS du comité : mise en service
+
+Le circuit (`docs/cms-comite.md`, 3) : enregistrer dans `/admin` ouvre une PR
+`cms/<collection>/<slug>` ; `cms-auto-merge.yml` l'étiquette `cms`, la marque
+prête et arme l'auto-merge squash ; GitHub la merge seul quand « build & test »
+est vert ; Dokploy reconstruit. Rien n'est commité directement sur `main` (le
+ruleset l'interdit). Après la GitHub App et ses secrets (section précédente),
+une fois pour toutes :
+
+```bash
+R=mcouzinet/pauper-duel-commander
+
+# 1. Supprimer la branche d'une PR mergée. PRÉREQUIS : le CMS nomme la branche
+#    d'après l'entrée ; une branche restante entre en collision avec la
+#    prochaine modification de la même entrée.
+gh api -X PATCH repos/$R -F delete_branch_on_merge=true
+gh api repos/$R --jq '.allow_auto_merge, .delete_branch_on_merge'   # true true
+
+# 2. L'étiquette des PR du CMS (absente, la publication marche, sans tri).
+gh label create cms -R $R --color 0E8A16 --description "Publication du CMS du comité"
+
+# 3. Environnement production restreint à main, puis y déplacer le secret
+#    (gh secret set lit la valeur sans l'afficher).
+echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
+  | gh api -X PUT repos/$R/environments/production --input -
+gh api -X POST repos/$R/environments/production/deployment-branch-policies -f name=main -f type=branch
+gh secret set DOKPLOY_DEPLOY_URL -R $R --env production
+gh secret delete DOKPLOY_DEPLOY_URL -R $R          # l'ancien, au niveau du dépôt
+gh workflow run deploy.yml -R $R                    # doit rester vert
+
+# 4. Inviter chaque membre, droit Write (« push » dans l'API), ni Maintain ni Admin.
+gh api -X PUT repos/$R/collaborators/<login> -f permission=push
+```
+
+Chaque membre accepte l'invitation, ouvre `https://pauperduelcommander.fr/admin/`
+et autorise la GitHub App à sa première connexion. Guide à lui transmettre :
+`docs/guide-comite.md`. Retirer un membre = retirer le collaborateur.
+
+**Premier essai** (avec un compte de membre, pas celui du mainteneur) :
+
+1. Modifier un tournoi passé (une virgule dans `details`) et enregistrer. Une PR
+   `cms/tournaments/...` s'ouvre, reçoit l'étiquette `cms`, passe « prête »,
+   auto-merge armé ; elle est mergée seule quand « build & test » est vert, le
+   site est à jour une à deux minutes plus tard.
+2. Enregistrer une decklist illégale (une carte bannie). « build & test » échoue,
+   la PR reste ouverte avec un commentaire en français qui nomme la carte.
+   Corriger la liste et réenregistrer : la PR se publie seule. Ou supprimer le
+   brouillon dans `/admin`.
+3. Garde-fou : pousser à la main une branche `cms/essai` qui touche `site/src/`,
+   ouvrir sa PR. `cms-auto-merge` la commente « publication automatique
+   suspendue » et l'auto-merge reste désarmé. Fermer la PR, supprimer la branche.
+4. Conflits : `gh workflow run cms-auto-merge.yml` (le job quotidien) ne doit
+   rien signaler s'il n'y a pas de PR `cms/...` en conflit.
+
+À trancher au passage (`docs/cms-comite.md`, 11) : `gh pr ready` avec
+`GITHUB_TOKEN` (étape « publication » de `cms-auto-merge`), effet de
+`require_extra_approval_for_unattributed_changes` du ruleset, indentation des
+JSON réécrits par le CMS, comportement de Sveltia quand une PR passe « prête ».
+
+**Limites connues du circuit** :
+
+- Un merge fait par l'auto-merge (armé avec `GITHUB_TOKEN`) ne déclenche aucun
+  workflow : le site se met à jour (Dokploy écoute son application GitHub),
+  mais le contrôle de prod de `deploy.yml` n'a lieu qu'au rebuild du lundi.
+- Une PR en conflit n'a pas de CI, donc pas de commentaire d'échec : le job
+  quotidien `conflits` (06:00 UTC) la commente, une fois par état de branche.
+- Deux PR vertes séparément peuvent casser ensemble (« Require branches to be up
+  to date » est décochée) : le build Dokploy échoue, l'ancien conteneur reste en
+  ligne, la CI des PR suivantes est rouge jusqu'à correction.
+- Le garde-fou « hors `site/content/` » protège d'une erreur, pas d'un membre
+  Write malveillant (il peut merger lui-même une PR verte).
 
 ## Rollback
 

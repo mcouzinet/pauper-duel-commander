@@ -13,6 +13,8 @@
  * 2. une clé que le contenu laisse vide ("", null, []) n'est pas obligatoire
  *    dans le CMS, sinon l'entrée ne pourrait plus être réenregistrée telle
  *    quelle.
+ * Il vérifie aussi les réglages du circuit de publication (`backend`,
+ * `publish_mode`) : enregistrer doit ouvrir une PR, jamais commiter sur main.
  *
  * Usage : node scripts/check-cms-config.mjs [chemin/config.yml]
  * Lancé en CI. Sortie non nulle et liste des écarts en cas d'échec.
@@ -113,6 +115,27 @@ const rulesFile = crippledRules.collections.find((c) => c.name === 'rules')?.fil
 if (rulesFile) rulesFile.fields = rulesFile.fields.filter((f) => f.name !== 'faq');
 if (!rulesFile || !check(crippledRules).some((e) => e.includes('rules/fr.json') && e.includes('« faq »'))) {
   errors.push('check-cms-config.mjs : le contrôle ne lit plus content/rules/{{locale}}.json, il est cassé');
+}
+
+// Circuit de publication (docs/cms-comite.md, 3) : ces réglages font que
+// « enregistrer » passe par une PR testée, jamais par un commit sur main.
+const { backend = {}, publish_mode: mode = {} } = config;
+const expected = [
+  [mode.type, 'preview', 'publish_mode.type'],
+  [mode.allow_incomplete_drafts, false, 'publish_mode.allow_incomplete_drafts'],
+  [mode.direct_publish ?? false, false, 'publish_mode.direct_publish'],
+  [backend.branch, 'main', 'backend.branch'],
+  [backend.auth_endpoint, 'api/cms-auth.php', 'backend.auth_endpoint'],
+  [backend.base_url, 'https://pauperduelcommander.fr', 'backend.base_url'],
+  [backend.squash_merges, true, 'backend.squash_merges'],
+];
+for (const [actual, want, key] of expected) {
+  if (actual !== want) errors.push(`config.yml : ${key} vaut ${JSON.stringify(actual)}, attendu ${JSON.stringify(want)}`);
+}
+for (const kind of ['create', 'update', 'delete']) {
+  if (!backend.commit_messages?.[kind]?.startsWith('Contenu : ')) {
+    errors.push(`config.yml : backend.commit_messages.${kind} doit être en français et commencer par « Contenu : »`);
+  }
 }
 
 if (errors.length) {

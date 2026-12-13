@@ -29,6 +29,9 @@ qui s'exécute à l'exécution** : la prod n'a besoin que de PHP, pas de Node.
 ```
 Dockerfile, docker/              # image du VPS : build Astro puis Apache + PHP 8.3
 .github/workflows/deploy.yml     # rebuild hebdo / manuel (webhook Dokploy) + contrôle de la prod
+.github/workflows/ci.yml         # « build & test », requis pour merger (decklists modifiées validées)
+.github/workflows/cms-auto-merge.yml # PR cms/... : garde-fou site/content/, auto-merge ; conflits quotidiens
+docs/cms-comite.md, docs/guide-comite.md # architecture du CMS ; guide des membres du comité
 site/
 ├── astro.config.ts              # static, trailingSlash always, site, sitemap, Tailwind
 ├── content/                     # SOURCE DE VÉRITÉ du contenu
@@ -175,6 +178,38 @@ place finale, qui donne son général ; une exemption, ou un adversaire absent,
 compte comme une victoire. Retoucher le classement d'un tournoi (une place qui
 saute) oblige à renuméroter son fichier de matchs. Les bilans qu'on en déduit,
 phase finale comprise, doivent être ceux du classement.
+
+## CMS du comité
+
+Les membres du comité (collaborateurs **Write**) éditent le contenu dans
+`/admin` (Sveltia CMS), sans relecture : **enregistrer publie**. Comme `main`
+est protégée sans bypass, rien n'y est commité directement : chaque
+enregistrement ouvre une PR `cms/<collection>/<slug>`, et
+`cms-auto-merge.yml` l'étiquette `cms`, la marque prête et arme l'auto-merge
+squash ; GitHub merge quand « build & test » est vert. Décision et détails :
+`docs/cms-comite.md` ; mise en service : `DEPLOY.md` ; guide des membres :
+`docs/guide-comite.md` (à tenir à jour quand le modèle de contenu change).
+
+- **`ci.yml` est le seul filet** : ce qu'il ne contrôle pas sur une PR `cms/...`
+  part en ligne. Une decklist ajoutée ou modifiée y passe le validateur PDC
+  (réseau Scryfall, fail-closed). Ne pas rendre une de ses étapes facultative
+  sans mesurer cela.
+- **Garde-fou** : l'auto-merge n'est armé que si toute la PR est sous
+  `site/content/`, et il est désarmé (avec commentaire) dès qu'un commit sort de
+  ce dossier. Filet contre l'erreur, pas barrière de sécurité (le workflow d'une
+  PR est celui de sa branche).
+- Un échec se voit en français : commentaire d'échec dans `ci.yml`, conflit
+  signalé chaque jour par `cms-auto-merge.yml`. Ces messages s'adressent au
+  comité, pas au mainteneur.
+- Réglages vérifiés par `check-cms-config.mjs` : `publish_mode` `preview`,
+  `allow_incomplete_drafts: false`, pas de `direct_publish`, `auth_endpoint`
+  `api/cms-auth.php`, `squash_merges`, messages de commit « Contenu : ... ».
+- Les secrets du déploiement vivent dans l'environnement GitHub `production`
+  (restreint à `main`), jamais au niveau du dépôt : un membre Write peut pousser
+  un workflow.
+- Le merge par l'auto-merge ne déclenche pas `deploy.yml` (règle GitHub sur
+  `GITHUB_TOKEN`) : Dokploy reconstruit quand même, le contrôle de prod attend
+  le lundi.
 
 ## API / Validateur
 

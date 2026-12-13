@@ -14,14 +14,40 @@
 # - Un champ que le contenu actuel laisse vide ("", null, []) ne peut pas être
 #   obligatoire ici, sinon l'entrée ne se réenregistre plus (contrôlé aussi).
 #
-# Chemins relatifs à la racine du dépôt. Circuit de publication (connexion
-# GitHub, PR, auto-merge) : tranche T6, cf. docs/cms-comite.md. En attendant,
-# « Travailler sur le dépôt local » (Chrome, Edge) suffit pour essayer.
+# Chemins relatifs à la racine du dépôt. En local, « Travailler sur le dépôt
+# local » (Chrome, Edge) suffit pour essayer, sans connexion GitHub.
+#
+# Circuit de publication (docs/cms-comite.md, 3) : « main » est protégée, rien
+# n'y est commité directement. Enregistrer pousse une branche cms/... et ouvre
+# une PR ; .github/workflows/cms-auto-merge.yml l'étiquette « cms » et arme
+# l'auto-merge, GitHub la merge seul quand « build & test » est vert.
+# scripts/check-cms-config.mjs vérifie les réglages ci-dessous (CI).
 
 backend:
   name: github
   repo: mcouzinet/pauper-duel-commander
   branch: main
+  # Connexion par la GitHub App, via api/cms-auth.php (secret client côté
+  # serveur). Le CMS ouvre <base_url>/<auth_endpoint>.
+  base_url: https://pauperduelcommander.fr
+  auth_endpoint: api/cms-auth.php
+  # Historique de main en squash, comme les autres PR.
+  squash_merges: true
+  commit_messages:
+    create: 'Contenu : nouveau {{collection}} « {{slug}} »'
+    update: 'Contenu : {{collection}} « {{slug}} »'
+    delete: 'Contenu : suppression {{collection}} « {{slug}} »'
+    uploadMedia: 'Contenu : média « {{path}} »'
+    updateMedia: 'Contenu : média « {{path}} »'
+    deleteMedia: 'Contenu : suppression du média « {{path}} »'
+
+# preview : chaque enregistrement va dans une PR (un seul état, Brouillon),
+# jamais sur main. Pas de direct_publish : c'est l'auto-merge qui publie, après
+# la CI. allow_incomplete_drafts: false, car ici enregistrer publie : un champ
+# requis vide doit être refusé par l'éditeur, la CI n'est que le dernier filet.
+publish_mode:
+  type: preview
+  allow_incomplete_drafts: false
 
 # Aucune image en v1 (les illustrations viennent de Scryfall), mais Sveltia
 # refuse de démarrer sans dossier de médias. Rien n'y est écrit tant qu'aucun
