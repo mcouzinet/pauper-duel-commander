@@ -15,9 +15,11 @@ name: CI
 on:
   pull_request:
     branches: [main]
-  # Aussi sur push de branche, pour un retour avant même d'ouvrir la PR.
+  # Aussi sur push de branche, pour un retour avant même d'ouvrir la PR. Pas
+  # pour les branches du CMS (cms/**) : chacune a sa PR ouverte aussitôt, et
+  # deux exécutions par commit doubleraient les requêtes Scryfall pour rien.
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, 'cms/**']
 
 # Une PR qui reçoit trois pushes d'affilée n'a besoin que du dernier.
 concurrency:
@@ -28,9 +30,16 @@ jobs:
   check:
     name: build & test
     runs-on: ubuntu-latest
+    # pull-requests: write pour le commentaire d'échec des PR du CMS (plus bas).
+    permissions:
+      contents: read
+      pull-requests: write
 
     steps:
+      # Historique complet : le contrôle des decklists compare à la branche de base.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -98,6 +107,48 @@ jobs:
           done
           vendor/bin/phpunit
 
+      # Une decklist illégale ne devient jamais du contenu publié : avec la
+      # publication directe du CMS, c'est ce contrôle qui le garantit. Seules les
+      # listes ajoutées ou modifiées par la branche sont validées (une liste
+      # historique, devenue illégale par une annonce, reste publiée), et parmi
+      # elles le script ignore celles dont ni `cards`, ni `commander`, ni
+      # `partner` n'ont changé. `--no-renames` : sinon un fichier renommé et
+      # modifié sortirait en R et échapperait au filtre AM. Besoin du réseau
+      # (Scryfall) : indisponible, il bloque au lieu de laisser passer.
+      - name: Cache Scryfall (validateur)
+        uses: actions/cache@v6
+        with:
+          path: site/public/api/cache/scryfall
+          key: scryfall-api-${{ hashFiles('site/content/decklists/**') }}
+          restore-keys: scryfall-api-
+
+      - name: Decklists
+        working-directory: site
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
+        run: |
+          mapfile -t files < <(git diff --name-only --no-renames --diff-filter=AM "origin/$BASE...HEAD" -- content/decklists/ | sed 's|^site/||')
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "aucune decklist ajoutée ou modifiée"
+            exit 0
+          fi
+          php scripts/validate-decklists.php --base="origin/$BASE" "${files[@]}" | tee "$RUNNER_TEMP/decklists.txt"
+
+      # Généraux d'un tournoi : nom exact, au moins une impression peu commune.
+      # Seulement si des tournois changent (le script lit le cache du build et
+      # n'appelle Scryfall que pour les généraux non peu communs par défaut).
+      # Propre sur le contenu du 13 décembre 2026 : 121 généraux, 0 anomalie.
+      - name: Généraux des tournois
+        working-directory: site
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
+        run: |
+          if git diff --quiet --no-renames "origin/$BASE...HEAD" -- content/tournaments/; then
+            echo "aucun tournoi modifié"
+            exit 0
+          fi
+          node scripts/check-commander-names.mjs
+
       # Les liens internes ne peuvent pas casser sans que quelqu'un le voie : les
       # quinze liens "Deck" des top 8 ont pointé dans le vide pendant des mois.
       - name: Liens internes
@@ -133,3 +184,32 @@ jobs:
             }
             console.log("aucun lien interne cassé");
           '
+
+      # Publication directe : un membre du comité n'ouvre pas les journaux de la
+      # CI. Quand la PR de son enregistrement échoue, il le voit en commentaire,
+      # avec les decklists refusées et le motif.
+      - name: Commentaire d'échec (PR du CMS)
+        if: failure() && startsWith(github.head_ref, 'cms/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "**La publication a échoué** : ce changement n'est pas en ligne."
+            echo
+            if [ -s "$RUNNER_TEMP/decklists.txt" ] && grep -q '^✗' "$RUNNER_TEMP/decklists.txt"; then
+              echo "Decklists refusées :"
+              echo
+              echo '```'
+              grep -v '^[✓=]' "$RUNNER_TEMP/decklists.txt"
+              echo '```'
+              echo
+              echo "Corriger la liste dans /admin puis enregistrer à nouveau."
+            else
+              echo "Le contrôle du site a échoué. Prévenir le mainteneur."
+            fi
+            echo
+            echo "Détail : $RUN_URL"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/comment.md"

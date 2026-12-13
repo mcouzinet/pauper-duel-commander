@@ -299,7 +299,7 @@ class DeckValidator {
         // Throws if the ban list cannot be loaded: skipping this rule would let a
         // deck full of banned cards validate, which is worse than returning an error.
         $banned_names = self::get_banned_card_names();
-        self::check_ban_list($enriched_cards, $banned_names, $commander_name, $partner_name, $errors);
+        self::check_ban_list($enriched_cards, $banned_names, $commander_name, $commander_data, $partner_name, $partner_data, $errors);
 
         // --- Stats ---
         $total_cards  = 0;
@@ -569,23 +569,25 @@ class DeckValidator {
 
     /**
      * Rule 9: No banned cards (check commander + partner + deck cards).
+     *
+     * Compares the ban list with the name as written AND with the card Scryfall
+     * resolved it to (its full name and its front face). The written name alone
+     * let a banned card through under any spelling Scryfall still resolves (a
+     * translated name, a missing accent, a double-faced card written by one
+     * face): the card was found, so rules 5 to 8 passed, but it matched no
+     * ban list entry.
      */
-    private static function check_ban_list($enriched_cards, $banned_names, $commander_name, $partner_name, &$errors) {
+    private static function check_ban_list($enriched_cards, $banned_names, $commander_name, $commander_data, $partner_name, $partner_data, &$errors) {
         $found = array();
 
-        // Check commander
-        if (in_array(strtolower($commander_name), $banned_names, true)) {
+        if (self::is_banned($commander_name, $commander_data, $banned_names)) {
             $found[] = $commander_name;
         }
-
-        // Check partner
-        if (!empty($partner_name) && in_array(strtolower($partner_name), $banned_names, true)) {
+        if (!empty($partner_name) && self::is_banned($partner_name, $partner_data, $banned_names)) {
             $found[] = $partner_name;
         }
-
-        // Check deck cards
         foreach ($enriched_cards as $card) {
-            if (in_array(strtolower($card['name']), $banned_names, true)) {
+            if (self::is_banned($card['name'], $card['scryfall_data'], $banned_names)) {
                 $found[] = $card['name'];
             }
         }
@@ -599,6 +601,41 @@ class DeckValidator {
                 'cards'   => $found,
             );
         }
+    }
+
+    /**
+     * Whether a card is banned, under its written name or its Scryfall names.
+     *
+     * @param string      $written      Name as written in the decklist
+     * @param object|null $card_data    Scryfall card, null when unresolved
+     * @param array       $banned_names Lowercase banned names
+     * @return bool
+     */
+    private static function is_banned($written, $card_data, $banned_names) {
+        foreach (self::card_names($written, $card_data) as $name) {
+            if (in_array(strtolower($name), $banned_names, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Every name a card answers to: as written, Scryfall's name, front face.
+     *
+     * @param string      $written
+     * @param object|null $card_data
+     * @return array
+     */
+    private static function card_names($written, $card_data) {
+        $names = array($written);
+        if ($card_data && isset($card_data->name)) {
+            $names[] = $card_data->name;
+        }
+        if ($card_data && isset($card_data->card_faces[0]->name)) {
+            $names[] = $card_data->card_faces[0]->name;
+        }
+        return $names;
     }
 
     // -------------------------------------------------------------------------

@@ -39,7 +39,9 @@ if (!defined('PDC_CACHE_TTL')) {
 
 define('SCRYFALL_API_BASE', 'https://api.scryfall.com');
 define('SCRYFALL_USER_AGENT', 'PDC-API/2.0; https://pauperdualcommander.com');
-define('SCRYFALL_RATE_LIMIT_MS', 100);
+if (!defined('SCRYFALL_RATE_LIMIT_MS')) {
+    define('SCRYFALL_RATE_LIMIT_MS', 100);
+}
 
 // ---------------------------------------------------------------------------
 // Ban list
