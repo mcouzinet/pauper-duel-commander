@@ -162,6 +162,27 @@ if (!defined('PDC_SUBMIT_VALIDATION_BUDGET')) {
     define('PDC_SUBMIT_VALIDATION_BUDGET', 20);
 }
 
+// ---------------------------------------------------------------------------
+// CMS du comité (api/cms-auth.php)
+// ---------------------------------------------------------------------------
+
+/**
+ * Seule origine à qui la page de rappel remet le jeton, et seul Origin accepté
+ * au rafraîchissement. Surchargée par la variable PDC_CMS_ALLOWED_ORIGIN
+ * (prévisualisation, essai local).
+ */
+if (!defined('PDC_CMS_DEFAULT_ORIGIN')) {
+    define('PDC_CMS_DEFAULT_ORIGIN', 'https://pauperduelcommander.fr');
+}
+
+/** Quota propre à la connexion : une session en fait quelques-unes par heure. */
+if (!defined('PDC_CMS_RATE_LIMIT')) {
+    define('PDC_CMS_RATE_LIMIT', 30);
+}
+if (!defined('PDC_CMS_RATE_WINDOW')) {
+    define('PDC_CMS_RATE_WINDOW', 60);
+}
+
 /**
  * Read a secret by name.
  *
@@ -253,3 +274,4 @@ require_once __DIR__ . '/DecklistSubmission.php';
 require_once __DIR__ . '/DecklistSubmissionController.php';
 require_once __DIR__ . '/TournamentSubmission.php';
 require_once __DIR__ . '/TournamentSubmissionController.php';
+require_once __DIR__ . '/CmsAuth.php';

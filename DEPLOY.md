@@ -70,6 +70,38 @@ read -rs V && printf %s "$V" | node ~/Developer/infra/dokploy.mjs env q7_GNl1ITU
 
 puis redéployer.
 
+**Connexion du CMS du comité** (`/admin`, `api/cms-auth.php`). Elle passe par
+une GitHub App, créée une fois à la main :
+
+1. GitHub, Settings → Developer settings → GitHub Apps → New GitHub App :
+   - Homepage URL : `https://pauperduelcommander.fr/admin/`
+   - Callback URL : `https://pauperduelcommander.fr/api/cms-auth.php`
+   - « Expire user authorization tokens » coché ; Webhook désactivé.
+   - Permissions du dépôt : Contents (lecture et écriture), Pull requests
+     (lecture et écriture), Metadata (lecture).
+   - « Only on this account ».
+2. L'installer sur le seul dépôt `pauper-duel-commander`.
+3. Générer un secret client, puis poser dans Dokploy, sans les afficher :
+
+```bash
+read -rs V && printf %s "$V" | node ~/Developer/infra/dokploy.mjs env q7_GNl1ITUGW2tIsjM3TI PDC_CMS_GITHUB_CLIENT_ID=-
+read -rs V && printf %s "$V" | node ~/Developer/infra/dokploy.mjs env q7_GNl1ITUGW2tIsjM3TI PDC_CMS_GITHUB_CLIENT_SECRET=-
+```
+
+   `PDC_CMS_ALLOWED_ORIGIN` est facultative (défaut
+   `https://pauperduelcommander.fr`) : seule origine à qui le jeton est remis.
+4. Redéployer. `GET /api/cms-auth.php` répond alors 302 vers
+   `github.com/login/oauth/authorize` (503 tant que les deux secrets manquent ;
+   `smoke-check.sh` le signale sans échouer).
+
+Essai local, valeurs factices :
+
+```bash
+cd site/public
+PDC_CMS_GITHUB_CLIENT_ID=x PDC_CMS_GITHUB_CLIENT_SECRET=y php -S 127.0.0.1:8000
+curl -i 127.0.0.1:8000/api/cms-auth.php   # 302 vers github.com, cookie pdc_cms_state
+```
+
 **Secret GitHub** `DOKPLOY_DEPLOY_URL` : l'URL du webhook de déploiement de
 l'application (onglet Deployments de Dokploy), utilisée par `deploy.yml`.
 

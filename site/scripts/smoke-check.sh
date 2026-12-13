@@ -15,6 +15,8 @@
 #   /fr/ /en/ /it/   les trois langues servies, DirectoryIndex compris
 #   .../inconnu  le 404 personnalisé, donc ErrorDocument
 #   api/…php     le seul point d'entrée exécuté en production
+#   api/cms-auth.php  la connexion du CMS : 302 vers github.com, ou 503 tant
+#                que la GitHub App n'est pas configurée (signalé, pas bloquant)
 #   api/lib/…    la fermeture des dossiers internes ; un 200 ici serait une
 #                fuite de code source, pas un simple dérangement
 #
@@ -61,6 +63,18 @@ while read -r path want; do
 done <<EOF
 $CASES
 EOF
+
+# Connexion du CMS : un 503 veut dire « secrets absents », pas « site cassé ».
+hdrs=$(curl -s -o /dev/null -D - --max-time 20 "$BASE_URL/api/cms-auth.php" || true)
+code=$(printf '%s' "$hdrs" | awk 'NR==1 {print $2}')
+if [ "$code" = "302" ] && printf '%s' "$hdrs" | grep -qi '^location: https://github.com/login/oauth/authorize'; then
+  printf '  ok     %-28s %s\n' /api/cms-auth.php 302
+elif [ "$code" = "503" ]; then
+  printf '  note   %-28s 503 : GitHub App non configurée (PDC_CMS_GITHUB_*)\n' /api/cms-auth.php
+else
+  printf '  ECHEC  %-28s 302 vers github.com attendu, %s obtenu\n' /api/cms-auth.php "${code:-000}"
+  fail=1
+fi
 
 if [ "$fail" -ne 0 ]; then
   echo

@@ -13,7 +13,7 @@ Tout vit dans `site/`. La racine ne contient que la documentation, plus
 - **Polices**: auto-hébergées (`site/public/fonts/`) — aucun CDN tiers
 - **JS**: TypeScript vanilla, aucun framework UI
 - **Contenu**: JSON dans `site/content/` (content collections Astro)
-- **API**: PHP 8 standalone, sans framework : trois points d'entrée (validateur, deux formulaires)
+- **API**: PHP 8 standalone, sans framework : quatre points d'entrée (validateur, deux formulaires, connexion du CMS)
 - **Tests**: PHPUnit 9 (API)
 - **API externe**: Scryfall (données cartes Magic)
 
@@ -44,9 +44,11 @@ site/
 │   │   ├── validate-deck.php    # Validation d'un deck (public)
 │   │   ├── submit-decklist.php  # Soumission decklist -> PR (public modéré)
 │   │   ├── submit-tournament.php # Soumission tournoi -> PR (organisateurs)
-│   │   ├── .htaccess            # N'autorise que ces trois points d'entrée
+│   │   ├── cms-auth.php         # Connexion GitHub du CMS (/admin)
+│   │   ├── .htaccess            # N'autorise que ces quatre points d'entrée
 │   │   ├── lib/
 │   │   │   ├── config.php       # Constantes, CORS, secrets, autoload
+│   │   │   ├── CmsAuth.php      # Échange OAuth GitHub pour Sveltia
 │   │   │   ├── DeckValidator.php    # Les 9 règles PDC
 │   │   │   ├── DecklistParser.php   # Texte MTGO -> tableau
 │   │   │   ├── ScryfallService.php  # Client Scryfall + cache fichier
@@ -191,6 +193,20 @@ Les secrets (`GITHUB_TOKEN`, `TURNSTILE_SECRET`, `ORGANIZER_CODE`) sont des
 variables d'environnement Dokploy préfixées `PDC_`, lues par `pdc_secret()` ;
 absents, l'endpoint répond **503**. Mise en place : `DEPLOY.md`.
 
+### Connexion du CMS
+
+`/api/cms-auth.php` (logique dans `CmsAuth`) : le CMS du comité ne peut pas
+échanger un code OAuth dans le navigateur, il faut le secret client de la
+GitHub App. Portage PHP de `sveltia-cms-auth` (cf. `docs/cms-comite.md`, 4) :
+`GET` redirige vers GitHub avec un `state` en cookie, le rappel (`code`)
+compare le `state` (400 sinon) et remet le jeton à `/admin` par `postMessage`,
+`POST` JSON relaie le rafraîchissement. Secrets `PDC_CMS_GITHUB_CLIENT_ID`,
+`PDC_CMS_GITHUB_CLIENT_SECRET` (503 sans eux), origine
+`PDC_CMS_ALLOWED_ORIGIN` (défaut la prod). Rien n'est stocké. Le jeton n'est
+posté qu'à l'origine autorisée, **jamais à `'*'`** ; aucun en-tête CORS (même
+origine que `/admin`), un `Origin` étranger est refusé (403). Quota propre,
+30/min/IP.
+
 ### Invariants à ne pas casser
 
 - **La ban list n'est jamais optionnelle.** Si elle ne peut pas être chargée,
@@ -224,8 +240,9 @@ absents, l'endpoint répond **503**. Mise en place : `DEPLOY.md`.
   texte brut : sinon la page publiée afficherait « (2X2) 117 » comme une carte.
 - **`X-Forwarded-For` est ignoré volontairement** dans `RateLimiter::client_id()`
   (falsifiable). Le lire nécessiterait une allow-list de proxys de confiance.
-- **Seuls les trois points d'entrée sont joignables** (`validate-deck`,
-  `submit-decklist`, `submit-tournament`). `lib/`, `cache/` et `data/` sont
+- **Seuls les quatre points d'entrée sont joignables** (`validate-deck`,
+  `submit-decklist`, `submit-tournament`, `cms-auth`). Le quatrième est la
+  connexion GitHub du CMS du comité, seul moyen d'y garder le secret client. `lib/`, `cache/` et `data/` sont
   refusés par `.htaccess` (Apache) — équivalent nginx en commentaire dedans.
 - **Le formulaire tournoi publie des résultats, pas des annonces.** Une date
   future est refusée (422 `date_future`) : `TournamentDetailPage` masque tout le
