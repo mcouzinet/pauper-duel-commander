@@ -132,8 +132,14 @@ jobs:
         working-directory: site
         env:
           BASE: ${{ github.base_ref || 'main' }}
+        # Sans `shell: bash`, GitHub lance `bash -e` SANS pipefail : le code de
+        # sortie du `| tee` ci-dessous serait celui de tee (0), et une decklist
+        # refusée passerait. La liste est aussi calculée hors d'un `< <(...)`,
+        # dont l'échec (référence absente) donnerait « aucune decklist ».
+        shell: bash
         run: |
-          mapfile -t files < <(git diff --name-only --no-renames --diff-filter=AM "origin/$BASE...HEAD" -- content/decklists/ | sed 's|^site/||')
+          changed=$(git diff --name-only --no-renames --diff-filter=AM "origin/$BASE...HEAD" -- content/decklists/)
+          mapfile -t files < <(printf '%s\n' "$changed" | sed -e 's|^site/||' -e '/^$/d')
           if [ ${#files[@]} -eq 0 ]; then
             echo "aucune decklist ajoutée ou modifiée"
             exit 0
