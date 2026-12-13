@@ -584,6 +584,214 @@ utilisateur est l'intersection de ces droits et de ceux du membre ; il expire en
 7. **`check-commander-names.mjs` en CI** : vérifier qu'il passe sur le contenu
    actuel avant de le rendre bloquant.
 
+## 12. Plan d'implémentation
+
+Six tranches, dans cet ordre. Chacune est un commit (ou une PR) qui laisse
+`main` vert et le site inchangé pour les visiteurs tant que `/admin` n'est pas
+ouvert aux membres. Les quatre premières sont utiles même sans CMS. Chaque
+tranche met à jour `CLAUDE.md` et `DEPLOY.md` pour ce qu'elle change, pas en fin
+de parcours.
+
+Commandes de référence, depuis `site/` : `npm run check` (0 erreur,
+0 avertissement), `npm run build`, `npm test`.
+
+### T1. Prérequis : union de la ban list calculée, JSON-LD échappé
+
+But : plus rien à tenir à la main dans `banlist.json`, et aucun champ de
+contenu ne peut injecter de script (prérequis de sécurité de la v1, cf. 9).
+
+Fichiers :
+- `site/content/banlist.json` : retrait de `cards`.
+- `site/scripts/copy-banlist.mjs` : écrit `cards` = union triée et
+  dédoublonnée ; échoue si elle est vide.
+- `site/src/lib/banlist.ts` : même union, une seule fonction.
+- `site/scripts/warm-scryfall-cache.mjs` : lit les deux listes.
+- `site/public/api/lib/config.php` : retrait du repli `content/banlist.json`
+  dans `pdc_resolve_banlist_path()`.
+- `site/tests/BanListTest.php` : le fichier généré est l'union de la source.
+- `site/src/layouts/Base.astro` : les deux `set:html` échappent `<` en `<`.
+- `site/scripts/check-jsonld.mjs` (nouveau, une vingtaine de lignes) : parcourt
+  `dist/**/*.html`, échoue si un bloc `application/ld+json` contient `</` ou
+  ne se parse pas en JSON. Étape ajoutée à `ci.yml` après le build.
+- `CLAUDE.md` : paragraphe ban list réécrit (« `cards` est calculé »).
+
+Acceptation :
+- `npm test` vert ; `node -e` sur `public/api/data/banlist.json` : 21 cartes,
+  égales à l'union des deux listes de la source.
+- `npm run check` propre, `npm run build` vert, `node scripts/check-jsonld.mjs`
+  vert.
+- Contre-épreuve : un tournoi temporaire titré `</script><script>alert(1)</script>`
+  construit sans alerte et `check-jsonld.mjs` reste vert ; en retirant
+  l'échappement, il échoue. Fichier temporaire retiré avant le commit.
+
+### T2. Noms canoniques et contrôle des decklists en CI
+
+But : une decklist illégale ou écrite avec un nom non canonique ne peut plus
+être mergée (cf. 7).
+
+Fichiers :
+- `site/public/api/lib/DeckValidator.php` : la règle 9 compare la ban list au
+  `name` Scryfall (face avant pour une carte double), plus au nom tel qu'écrit.
+  Message ajouté dans `MESSAGES` (fr, en, it) si besoin.
+- `site/tests/DeckValidatorTest.php` + fixture : une carte bannie de la ban
+  list figée écrite sous un autre nom est rejetée. Fixture obtenue par
+  `curl` (cf. `CLAUDE.md`), jamais de réseau dans la suite.
+- `site/scripts/validate-decklists.php` (nouveau, CLI) : chemins en argument,
+  base git en option ; ne revalide que si `cards`, `commander` ou `partner`
+  ont changé ; forme « quantité nom » après normalisation des fins de ligne ;
+  noms égaux au nom canonique ; erreurs en français vers la sortie et
+  `$GITHUB_STEP_SUMMARY` ; code 1 au premier problème.
+- `.github/workflows/ci.yml` : `push` en `branches-ignore: [main, 'cms/**']`,
+  `fetch-depth: 0`, étape de validation sur
+  `git diff --name-only --no-renames --diff-filter=AM origin/$BASE...HEAD`,
+  étape `if: failure() && startsWith(github.head_ref, 'cms/')` qui commente la
+  PR, `permissions: pull-requests: write`.
+- `check-commander-names.mjs` : branché seulement si des tournois changent, et
+  seulement après un passage propre sur le contenu actuel ; sinon reporté
+  (point ouvert 7), à dire dans le commit.
+
+Acceptation :
+- `npm test` vert, dont le nouveau test du nom traduit.
+- `php scripts/validate-decklists.php content/decklists/*.json --all` : le
+  nombre de listes refusées est connu et noté (les 11 non canoniques, cf. 7),
+  aucun refus inattendu.
+- Une copie d'une liste légale avec une carte bannie ajoutée : code 1, message
+  qui nomme le fichier et la carte. La même avec une carte en français : code 1,
+  nom canonique proposé. Une liste dont seul `author` change : code 0.
+- `npm run build` vert (le script ne touche pas au build).
+
+### T3. Endpoint d'authentification `api/cms-auth.php`
+
+But : un membre peut se connecter avec GitHub, sans service hors du VPS
+(cf. 4).
+
+Fichiers :
+- `site/public/api/cms-auth.php` et `site/public/api/lib/CmsAuth.php`
+  (logique testable, transport HTTP injectable comme `GitHubClient`).
+- `site/public/api/lib/config.php` : constantes et secrets
+  `PDC_CMS_GITHUB_CLIENT_ID`, `PDC_CMS_GITHUB_CLIENT_SECRET`,
+  `PDC_CMS_ALLOWED_ORIGIN`.
+- `site/tests/CmsAuthTest.php`.
+- `site/public/api/.htaccess` : quatre points d'entrée, commentaire nginx
+  compris.
+- `site/scripts/smoke-check.sh` : 302 vers `github.com`, ou 503 signalé.
+- `CLAUDE.md` (invariant « quatre points d'entrée ») et `DEPLOY.md` (création
+  de la GitHub App, variables Dokploy, cf. 10 points 1 et 2).
+
+Acceptation :
+- `npm test` vert, cas couverts : secrets absents (503), `state` absent ou
+  faux (400), origine refusée, refresh sans jeton, refresh relayé en JSON
+  `no-store`, page de rappel qui poste vers l'origine autorisée et jamais `*`,
+  en-têtes `X-Frame-Options` et `frame-ancestors`.
+- Local : `php -S 127.0.0.1:8000` depuis `site/public/`, puis
+  `curl -i 127.0.0.1:8000/api/cms-auth.php` : 503 sans variables, 302 vers
+  `github.com/login/oauth/authorize` avec `state` et cookie quand elles sont
+  posées (valeurs factices).
+- `grep -c cms-auth site/public/api/.htaccess` : les deux `FilesMatch`.
+
+### T4. `/admin` et collections de contenu
+
+But : le CMS ouvre et édite tournois, decklists, ban list et annonces, en
+local d'abord (« Work with Local Repository »), sans circuit de publication
+encore.
+
+Fichiers :
+- `site/package.json` : `@sveltia/cms` en devDependency, version figée ;
+  `copy-admin.mjs` ajouté à `predev` et `prebuild`.
+- `site/scripts/copy-admin.mjs` (nouveau) : copie `sveltia-cms.js` et
+  `chunks/` vers `public/admin/`, sans les `.map`.
+- `.gitignore` : `site/public/admin/sveltia-cms.js`, `site/public/admin/chunks/`.
+- `site/public/admin/index.html` (noindex), `config.yml` (cf. 3.1 et 5),
+  `.htaccess` (`X-Robots-Tag`, `Cache-Control: no-cache`).
+- `site/src/content.config.ts` : `top8[].decklistSlug` en
+  `.nullable().default(null)`.
+- `site/scripts/check-cms-config.mjs` (nouveau, CI) : lit `config.yml` (paquet
+  `yaml`, déjà présent en dépendance transitive d'Astro ; l'ajouter en
+  devDependency explicite) et vérifie que chaque clé présente dans les JSON
+  existants de chaque collection est déclarée dans le CMS. Il ne remplace pas
+  zod, il attrape le champ oublié qu'un enregistrement ferait disparaître.
+- `CLAUDE.md` : « toute modification de `content.config.ts` est répercutée dans
+  `public/admin/config.yml` ».
+
+Acceptation :
+- `npm run build` vert ; `dist/admin/index.html`, `dist/admin/sveltia-cms.js`
+  et `dist/admin/chunks/` présents ; `find dist/admin -name '*.map'` vide.
+- `grep -c admin dist/sitemap-0.xml` vaut 0 ; `dist/robots.txt` inchangé.
+- `node scripts/check-cms-config.mjs` vert ; en retirant un champ de
+  `config.yml`, il échoue en le nommant.
+- `npm run check` propre (le changement de schéma ne change pas les types).
+- Manuel, une fois : `/admin` en local sur le dépôt local, ouvrir et
+  réenregistrer sans modification un tournoi, une decklist, la ban list et une
+  annonce ; `git diff` ne montre que du reformatage (indentation, cf. point
+  ouvert 4) et aucune clé perdue. Si le reformatage est massif, un commit de
+  normalisation séparé le précède.
+
+### T5. Règles et FAQ en contenu
+
+But : le comité édite le règlement et la FAQ dans les trois langues (cf. 8).
+
+Fichiers :
+- `site/content/rules/{fr,en,it}.json` : `rulesDoc` et `rules.faq` extraits
+  des catalogues, forme inchangée.
+- `site/src/i18n/{fr,en,it}.json` : retrait de ces deux clés, le reste du
+  catalogue `rules` reste.
+- `site/src/content.config.ts` : collection `rules` et son schéma.
+- `site/src/lib/rules.ts` (nouveau) : accesseur, repli de l'italien sur
+  l'anglais par fichier entier.
+- `site/src/components/pages/RulesPage.astro` : lit l'accesseur ; FAQ du
+  JSON-LD comprise.
+- `site/src/components/FormatComparison.astro` : commentaire corrigé.
+- `site/public/admin/config.yml` : collection fichier i18n `rules`.
+
+Acceptation :
+- `npm run check` propre, `npm run build` vert.
+- Le HTML de `dist/{fr,en,it}/<route des règles>/index.html` est identique
+  avant et après (à l'attribut près) : `diff` sur les trois pages construites
+  avant la tranche. C'est un déplacement, rien ne doit changer à l'écran.
+- `it.json` retiré temporairement : la page italienne affiche le texte anglais
+  et le build passe.
+- `node scripts/check-cms-config.mjs` vert avec la collection `rules`.
+
+### T6. Circuit de publication et documentation
+
+But : enregistrer dans `/admin` publie, sans clic humain, et un échec se voit
+(cf. 3).
+
+Fichiers :
+- `site/public/admin/config.yml` : `publish_mode` preview,
+  `allow_incomplete_drafts: false`, `base_url`, `auth_endpoint`,
+  `squash_merges`, `commit_messages` en français.
+- `.github/workflows/cms-auto-merge.yml` (nouveau) : `pull_request` sur
+  `cms/**` (même dépôt seulement) : garde-fou `site/content/` avec
+  `--disable-auto`, étiquette `cms`, `gh pr ready`, `gh pr merge --auto
+  --squash` ; `schedule` quotidien qui commente les PR `cms/...` en conflit.
+- `DEPLOY.md` : section 10 en marche à suivre (GitHub App, secrets Dokploy,
+  suppression automatique des branches, étiquette `cms`, environnement
+  `production` pour `DOKPLOY_DEPLOY_URL` et `deploy.yml`).
+- `docs/guide-comite.md` (nouveau) : guide membre en une page (enregistrer
+  publie, decklist avant tournoi, annonce et ban list sont deux
+  enregistrements, noms Scryfall, que faire d'un commentaire rouge, ce que le
+  règlement modifié ne change pas).
+- `CLAUDE.md` : section « CMS du comité » courte qui renvoie à ce document.
+
+Acceptation :
+- `actionlint` sur les deux workflows (ou, à défaut, `gh workflow view` après
+  poussée par le mainteneur) sans erreur.
+- `npm run build` et `npm test` verts, `check-cms-config.mjs` vert.
+- Le reste ne se vérifie que sur GitHub, après les réglages de la section 10,
+  et c'est le **premier essai** du mainteneur : une entrée enregistrée depuis
+  un compte membre ouvre une PR étiquetée `cms`, mergée seule quand la CI est
+  verte, site à jour en 2 min ; une decklist illégale enregistrée laisse la PR
+  ouverte avec un commentaire en français ; une branche `cms/...` qui touche
+  `site/src/` voit son auto-merge désarmé. Points 1 et 4 de la section 11
+  tranchés à cette occasion.
+
+### Hors plan (rappel de 8 et 11)
+
+Catalogues i18n entiers, accueil et communauté, confidentialité, `matches/`,
+autocomplétion Scryfall, `/admin` sur sous-domaine, CSP de `/admin`,
+CODEOWNERS, contrôle post-déploiement après une publication du CMS.
+
 ## Sources consultées (13 décembre 2026)
 
 - Sveltia CMS : dépôt `github.com/sveltia/sveltia-cms`, docs
