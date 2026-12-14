@@ -1,0 +1,76 @@
+{
+    "title": "Anim-Magic PDC n°5",
+    "date": "2026-12-12",
+    "location": "Anim'Magic",
+    "city": "Wattrelos",
+    "playerCount": 0,
+    "actualPlayerCount": 9,
+    "top8": [
+        {
+            "place": 1,
+            "playerName": "Guislain D.",
+            "commanderName": "Heartfire Hero",
+            "score": "4-0",
+            "decklistSlug": "heartfire-hero-anim-magic-pdc-n-5-1er"
+        },
+        {
+            "place": 2,
+            "playerName": "Axel V.",
+            "commanderName": "Gut, True Soul Zealot // Inspiring Leader",
+            "score": "3-1",
+            "decklistSlug": "gut-true-soul-zealot-anim-magic-pdc-n-5-2eme"
+        },
+        {
+            "place": 3,
+            "playerName": "Alexandre C.",
+            "commanderName": "Raffine, Scheming Seer",
+            "score": "3-1",
+            "decklistSlug": "raffine-scheming-seer-anim-magic-pdc-n-5-3eme"
+        },
+        {
+            "place": 4,
+            "playerName": "Damien B.",
+            "commanderName": "Skirmish Rhino",
+            "score": "2-1-1",
+            "decklistSlug": "skirmish-rhino-anim-magic-pdc-n-5-4eme"
+        }
+    ],
+    "metaList": [
+        {
+            "name": "Heartfire Hero",
+            "count": 1
+        },
+        {
+            "name": "Gut, True Soul Zealot // Inspiring Leader",
+            "count": 1
+        },
+        {
+            "name": "Raffine, scheming seer",
+            "count": 1
+        },
+        {
+            "name": "Skirmish Rhino",
+            "count": 1
+        },
+        {
+            "name": "Hemosymbic Mite",
+            "count": 1
+        },
+        {
+            "name": "Lazav, Familiar Stranger",
+            "count": 1
+        },
+        {
+            "name": "Sphinx of the Guildpact",
+            "count": 1
+        },
+        {
+            "name": "Enigma Drake",
+            "count": 1
+        },
+        {
+            "name": "Eutropia the twice-Favored",
+            "count": 1
+        }
+    ]
+}
