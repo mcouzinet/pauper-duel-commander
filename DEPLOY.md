@@ -79,7 +79,10 @@ une GitHub App, créée une fois à la main :
    - « Expire user authorization tokens » coché ; Webhook désactivé.
    - Permissions du dépôt : Contents (lecture et écriture), Pull requests
      (lecture et écriture), Metadata (lecture).
-   - « Only on this account ».
+   - « Any account » (app publique). Une app privée d'un compte personnel ne
+     peut être autorisée que par son propriétaire : aucun membre du comité ne
+     pourrait se connecter. Le jeton reste limité aux dépôts où l'app est
+     installée et où le membre a déjà des droits.
 2. L'installer sur le seul dépôt `pauper-duel-commander`.
 3. Générer un secret client, puis poser dans Dokploy, sans les afficher :
 
