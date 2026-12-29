@@ -1,9 +1,11 @@
 ---
 /**
- * The author's other projects, as two linked cards: Endstep Tracker and Whozic.
- * Shown on the home page (`placement="home"`, larger) and in the footer.
+ * The author's other projects, as linked cards: the Magic tools first (CZ plays
+ * Pauper Duel Commander itself), then Whozic. Shown on the home page
+ * (`placement="home"`, larger) and in the footer.
  *
- * Whozic has a page per language, Endstep Tracker only an English one. The utm
+ * Whozic has a page per language, Endstep Tracker and Deck Compare only an
+ * English one, CZ and Meta DC only a French one. The utm
  * tags and `data-analytics-placement` tell which spot a visit came from.
  */
 import { t, type Locale } from '@/lib/i18n';
@@ -22,6 +24,27 @@ const WHOZIC_PATH: Record<Locale, string> = { fr: '', en: 'en/', it: 'it/' };
 
 const projects = [
   {
+    id: 'cz',
+    name: 'CZ',
+    pitch: t('footer.czPitch', locale),
+    href: `https://cz.tolarianstudio.com/?${utm}`,
+    icon: '/img/projects/cz.png',
+  },
+  {
+    id: 'meta-dc',
+    name: 'Meta DC',
+    pitch: t('footer.metaDcPitch', locale),
+    href: `https://meta-dc.tolarianstudio.com/?${utm}`,
+    icon: '/img/projects/meta-dc.png',
+  },
+  {
+    id: 'deckcompare',
+    name: 'Deck Compare',
+    pitch: t('footer.deckComparePitch', locale),
+    href: `https://deckcompare.tolarianstudio.com/?${utm}`,
+    icon: '/img/projects/deckcompare.png',
+  },
+  {
     id: 'endstep-tracker',
     name: 'Endstep Tracker',
     pitch: t('footer.endstepTrackerPitch', locale),
@@ -38,7 +61,7 @@ const projects = [
 ];
 ---
 
-<ul class:list={['grid gap-3 sm:grid-cols-2', large ? 'gap-4' : 'max-w-3xl']}>
+<ul class:list={['grid gap-3 sm:grid-cols-2', large ? 'gap-4 lg:grid-cols-3' : 'max-w-3xl']}>
   {projects.map(project => (
     <li>
       <a href={project.href}

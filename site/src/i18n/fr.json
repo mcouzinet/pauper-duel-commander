@@ -22,7 +22,10 @@
     "privacy": "Confidentialité",
     "cadence": "Le comité publie une annonce sur le format tous les deux mois, le premier lundi des mois pairs.",
     "endstepTrackerPitch": "Vos parties sur endstep.cc enregistrées toutes seules : taux de victoire par deck et par matchup.",
-    "whozicPitch": "Le jeu de soirée où chacun devine qui a choisi quelle chanson."
+    "whozicPitch": "Le jeu de soirée où chacun devine qui a choisi quelle chanson.",
+    "czPitch": "Le Pauper Duel Commander en ligne : choisissez un deck et affrontez un joueur ou l'IA, règles appliquées par Forge.",
+    "metaDcPitch": "Le métagame du Duel Commander, tournoi par tournoi : parts, win rates et matchups.",
+    "deckComparePitch": "Une extension de navigateur qui compare deux decklists côte à côte, sur la page du deck."
   },
   "header": {
     "language": "Langue"
