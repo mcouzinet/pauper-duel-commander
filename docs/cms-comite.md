@@ -547,7 +547,8 @@ utilisateur est l'intersection de ces droits et de ceux du membre ; il expire en
    - Callback URL : `https://pauperduelcommander.fr/api/cms-auth.php`
    - « Expire user authorization tokens » coché ; Webhook désactivé.
    - Permissions dépôt : Contents RW, Pull requests RW, Metadata R.
-   - « Only on this account », puis l'**installer sur le seul dépôt**
+   - « Any account » (une app privée n'est autorisable que par son
+     propriétaire), puis l'**installer sur le seul dépôt**
      `pauper-duel-commander`.
    - Générer un secret client.
 2. **Poser les secrets dans Dokploy** (sans les afficher, cf. `DEPLOY.md`) :
