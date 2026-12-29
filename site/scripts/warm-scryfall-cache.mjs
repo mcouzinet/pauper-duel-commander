@@ -38,7 +38,8 @@ function collectNames() {
   const tournaments = join(ROOT, 'content', 'tournaments');
   for (const file of readdirSync(tournaments)) {
     const data = JSON.parse(readFileSync(join(tournaments, file), 'utf-8'));
-    const entries = [...data.top8.map(t => t.commanderName), ...data.metaList.map(m => m.name)];
+    // Le CMS omet une liste vide : `top8` et `metaList` peuvent manquer.
+    const entries = [...(data.top8 ?? []).map(t => t.commanderName), ...(data.metaList ?? []).map(m => m.name)];
     // "Commander // Partner" is fetched as two separate cards.
     for (const entry of entries) if (entry) entry.split('//').forEach(add);
   }
@@ -57,7 +58,8 @@ function collectNames() {
   // The ban list renders a scan per card, and each announcement previews the
   // cards it moved. Both were fetched cold at build time, which is exactly the
   // parallel burst Scryfall rate-limits — silently, leaving cards art-less.
-  JSON.parse(readFileSync(join(ROOT, 'content', 'banlist.json'), 'utf-8')).cards.forEach(add);
+  const banlist = JSON.parse(readFileSync(join(ROOT, 'content', 'banlist.json'), 'utf-8'));
+  [...(banlist.bannedAsCommander ?? []), ...(banlist.bannedInDeck ?? [])].forEach(add);
 
   const history = join(ROOT, 'content', 'banlist-history');
   for (const file of readdirSync(history)) {

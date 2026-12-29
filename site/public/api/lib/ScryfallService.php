@@ -188,8 +188,11 @@ class ScryfallService {
             return $data;
         }
 
-        // Fallback: search across all languages
-        $search_url = SCRYFALL_API_BASE . '/cards/search?q=' . urlencode('!"' . $name . '" include:extras') . '&unique=cards';
+        // Fallback: search across all languages. Sans `lang:any`, Scryfall ne
+        // cherche que les noms anglais : « Protectrice du bastion » restait
+        // introuvable. La carte trouvée porte son nom anglais dans `name`, que
+        // la règle 9 compare à la ban list.
+        $search_url = SCRYFALL_API_BASE . '/cards/search?q=' . urlencode('!"' . $name . '" include:extras lang:any') . '&unique=cards';
         $data       = self::http_get($search_url);
 
         if (!$data || !isset($data->data[0])) {

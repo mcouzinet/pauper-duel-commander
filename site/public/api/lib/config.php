@@ -39,7 +39,9 @@ if (!defined('PDC_CACHE_TTL')) {
 
 define('SCRYFALL_API_BASE', 'https://api.scryfall.com');
 define('SCRYFALL_USER_AGENT', 'PDC-API/2.0; https://pauperdualcommander.com');
-define('SCRYFALL_RATE_LIMIT_MS', 100);
+if (!defined('SCRYFALL_RATE_LIMIT_MS')) {
+    define('SCRYFALL_RATE_LIMIT_MS', 100);
+}
 
 // ---------------------------------------------------------------------------
 // Ban list
@@ -49,26 +51,19 @@ define('SCRYFALL_RATE_LIMIT_MS', 100);
  * Resolve the ban list path.
  *
  * `api/data/banlist.json` is the canonical, deployable location: it sits inside
- * the directory that gets rsynced to the VPS, so it resolves identically in the
- * repo, in `dist/`, and in production. It is produced by `npm run build`
- * (scripts/copy-banlist.mjs) from the source of truth, `site/content/banlist.json`.
+ * the directory that gets deployed, so it resolves identically in the repo, in
+ * `dist/`, and in production. It is produced by `npm run build` / `npm test`
+ * (scripts/copy-banlist.mjs), which computes `cards` from the two display lists
+ * of `site/content/banlist.json`.
  *
- * The `content/` fallback keeps a checkout that has never been built working.
+ * Plus de repli sur `content/banlist.json` : la source n'a plus de clé `cards`,
+ * un checkout jamais construit répond donc 503 (ban list introuvable) plutôt que
+ * de valider sans ban list.
  *
- * @return string First candidate that exists, or the canonical path if none do
- *                (so the error message names the location we actually want).
+ * @return string
  */
 function pdc_resolve_banlist_path() {
-    $candidates = array(
-        __DIR__ . '/../data/banlist.json',        // deployed / built
-        __DIR__ . '/../../../content/banlist.json', // un-built checkout
-    );
-    foreach ($candidates as $path) {
-        if (file_exists($path)) {
-            return $path;
-        }
-    }
-    return $candidates[0];
+    return __DIR__ . '/../data/banlist.json';
 }
 
 if (!defined('PDC_BANLIST_PATH')) {
@@ -167,6 +162,27 @@ if (!defined('PDC_SUBMIT_VALIDATION_BUDGET')) {
     define('PDC_SUBMIT_VALIDATION_BUDGET', 20);
 }
 
+// ---------------------------------------------------------------------------
+// CMS du comité (api/cms-auth.php)
+// ---------------------------------------------------------------------------
+
+/**
+ * Seule origine à qui la page de rappel remet le jeton, et seul Origin accepté
+ * au rafraîchissement. Surchargée par la variable PDC_CMS_ALLOWED_ORIGIN
+ * (prévisualisation, essai local).
+ */
+if (!defined('PDC_CMS_DEFAULT_ORIGIN')) {
+    define('PDC_CMS_DEFAULT_ORIGIN', 'https://pauperduelcommander.fr');
+}
+
+/** Quota propre à la connexion : une session en fait quelques-unes par heure. */
+if (!defined('PDC_CMS_RATE_LIMIT')) {
+    define('PDC_CMS_RATE_LIMIT', 30);
+}
+if (!defined('PDC_CMS_RATE_WINDOW')) {
+    define('PDC_CMS_RATE_WINDOW', 60);
+}
+
 /**
  * Read a secret by name.
  *
@@ -258,3 +274,4 @@ require_once __DIR__ . '/DecklistSubmission.php';
 require_once __DIR__ . '/DecklistSubmissionController.php';
 require_once __DIR__ . '/TournamentSubmission.php';
 require_once __DIR__ . '/TournamentSubmissionController.php';
+require_once __DIR__ . '/CmsAuth.php';

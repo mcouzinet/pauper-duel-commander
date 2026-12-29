@@ -18,7 +18,7 @@ export interface Banlist {
   lastUpdated: string;
   bannedAsCommander: string[];
   bannedInDeck: string[];
-  /** Union of both lists — the only one the PHP validator reads. */
+  /** Union triée des deux listes, calculée (cf. scripts/copy-banlist.mjs) : la seule que lit le validateur PHP. */
   cards: string[];
 }
 
@@ -44,13 +44,16 @@ export function getBanlist(): Banlist {
 
   const raw = JSON.parse(
     readFileSync(join(process.cwd(), 'content', 'banlist.json'), 'utf-8'),
-  ) as Partial<Banlist>;
+  ) as Partial<Omit<Banlist, 'cards'>>;
 
+  const bannedAsCommander = raw.bannedAsCommander ?? [];
+  const bannedInDeck = raw.bannedInDeck ?? [];
   cached = {
     lastUpdated: raw.lastUpdated ?? '',
-    bannedAsCommander: raw.bannedAsCommander ?? [],
-    bannedInDeck: raw.bannedInDeck ?? [],
-    cards: raw.cards ?? [],
+    bannedAsCommander,
+    bannedInDeck,
+    // Même calcul que scripts/copy-banlist.mjs.
+    cards: [...new Set([...bannedAsCommander, ...bannedInDeck])].sort(),
   };
   return cached;
 }

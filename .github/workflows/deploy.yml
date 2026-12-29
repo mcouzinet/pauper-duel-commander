@@ -30,6 +30,11 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # DOKPLOY_DEPLOY_URL vit dans l'environnement `production`, restreint à
+    # main : une branche poussée par un membre du comité (droit Write) ne peut
+    # pas écrire un workflow qui la lit (cf. DEPLOY.md). Tant que le secret est
+    # encore au niveau du dépôt, il reste lisible ici aussi.
+    environment: production
     steps:
       - uses: actions/checkout@v7
 
