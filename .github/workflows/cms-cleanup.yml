@@ -1,0 +1,58 @@
+name: CMS nettoyage
+
+# Supprime la branche cms/... une fois sa PR mergée. Le CMS la nomme d'après
+# l'entrée : restée là, elle entre en collision avec la prochaine modification
+# de la même entrée.
+#
+# Le réglage delete_branch_on_merge ne suffit pas : il n'a pas supprimé la
+# branche d'une PR mergée par l'auto-merge armé avec GITHUB_TOKEN (premier
+# essai, PR #102). Ce merge ne déclenche aucun workflow non plus, d'où le
+# départ à la fin de la CI, juste avant que GitHub ne merge.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  nettoyer:
+    name: nettoyage
+    if: >-
+      github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'pull_request'
+      && startsWith(github.event.workflow_run.head_branch, 'cms/')
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Attendre le merge, puis supprimer la branche
+        run: |
+          # La PR mergée depuis exactement ce commit. Un enregistrement plus
+          # récent a un autre SHA : sa branche est laissée tranquille.
+          for _ in $(seq 1 24); do
+            merged=$(gh pr list --state merged --head "$BRANCH" --json headRefOid \
+              --jq "[.[] | select(.headRefOid == \"$SHA\")] | length")
+            if [ "$merged" -gt 0 ]; then
+              tip=$(gh api "repos/$GH_REPO/git/matching-refs/heads/$BRANCH" \
+                --jq ".[] | select(.ref == \"refs/heads/$BRANCH\") | .object.sha")
+              if [ "$tip" = "$SHA" ]; then
+                gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH"
+                echo "$BRANCH supprimée"
+              else
+                echo "$BRANCH déjà supprimée, ou modifiée depuis"
+              fi
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::warning::$BRANCH pas mergée après 2 minutes (auto-merge désarmé ?), branche gardée"

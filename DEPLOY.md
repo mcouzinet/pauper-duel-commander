@@ -126,6 +126,8 @@ R=mcouzinet/pauper-duel-commander
 # 1. Supprimer la branche d'une PR mergée. PRÉREQUIS : le CMS nomme la branche
 #    d'après l'entrée ; une branche restante entre en collision avec la
 #    prochaine modification de la même entrée.
+#    Ce réglage ne couvre pas les merges de l'auto-merge du CMS : c'est
+#    cms-cleanup.yml qui supprime ces branches.
 gh api -X PATCH repos/$R -F delete_branch_on_merge=true
 gh api repos/$R --jq '.allow_auto_merge, .delete_branch_on_merge'   # true true
 
