@@ -1,4 +1,9 @@
 ---
 import CommunityPage from '@/components/pages/CommunityPage.astro';
 ---
-<CommunityPage locale="fr" />
+<CommunityPage locale="fr">
+  <!-- French only, hence here and not in the catalogues: the linked guide has no translation. -->
+  <p slot="organise" class="text-sm text-text-secondary leading-relaxed mb-4">
+    Pour occuper la table entre deux rondes, pensez aux <a href="https://whozic.party/jeux-musicaux" class="text-brand-orange underline underline-offset-2 hover:text-magic-gold transition-colors">jeux musicaux entre amis</a>. L’auteur du site en a créé un, Whozic : chacun choisit une chanson en secret et la table devine qui a mis quoi.
+  </p>
+</CommunityPage>
