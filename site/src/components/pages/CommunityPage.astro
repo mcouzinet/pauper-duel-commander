@@ -229,6 +229,7 @@ const title = t('community.seoTitle', locale);
             <p class="text-sm text-text-secondary leading-relaxed mb-4">
               {t('community.organiseText', locale)}
             </p>
+            <slot name="organise" />
             <div class="flex flex-wrap gap-2">
               <a href={route('rules', locale)} class="btn-secondary !px-4 !py-2.5 !text-sm">
                 {t('nav.rules', locale)}
